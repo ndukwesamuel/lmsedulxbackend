@@ -1,0 +1,39 @@
+import 'express-async-errors';
+import express, { Request, Response, NextFunction } from 'express';
+import cors from 'cors';
+import authRoutes from './routes/auth';
+import userRoutes from './routes/users';
+import studentRoutes from './routes/students';
+import classRoutes from './routes/classes';
+import admissionRoutes from './routes/admissions';
+import attendanceRoutes from './routes/attendance';
+import dashboardRoutes from './routes/dashboard';
+import gradeRoutes from './routes/grades';
+import notificationRoutes from './routes/notifications';
+
+export function createApp() {
+  const app = express();
+
+  app.use(cors());
+  app.use(express.json());
+
+  app.get('/api/v1/health', (_req, res) => res.json({ ok: true }));
+
+  app.use('/api/v1/auth', authRoutes);
+  app.use('/api/v1/users', userRoutes);
+  app.use('/api/v1/students', studentRoutes);
+  app.use('/api/v1/classes', classRoutes);
+  app.use('/api/v1/admissions', admissionRoutes);
+  app.use('/api/v1/attendance', attendanceRoutes);
+  app.use('/api/v1/dashboard', dashboardRoutes);
+  app.use('/api/v1/grades', gradeRoutes);
+  app.use('/api/v1/notifications', notificationRoutes);
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    console.error(err.message);
+    res.status(500).json({ error: 'Internal server error' });
+  });
+
+  return app;
+}
