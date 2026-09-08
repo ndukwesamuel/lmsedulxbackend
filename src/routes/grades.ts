@@ -11,16 +11,26 @@ const router = Router();
 
 router.use(authenticate);
 
+function withDerived(grade: { toObject: () => any }) {
+  const g = grade.toObject();
+  const total = g.caScore + g.examScore;
+  return { ...g, total, letterGrade: letterGrade(total) };
+}
+
 router.post('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, res) => {
   const schoolId = req.auth!.schoolId;
-  const { studentId, classId, subject, term, score } = req.body ?? {};
+  const { studentId, classId, subject, term, caScore, examScore } = req.body ?? {};
 
-  if (!studentId || !classId || !subject || !term || score === undefined) {
-    res.status(400).json({ error: 'studentId, classId, subject, term, and score are required' });
+  if (!studentId || !classId || !subject || !term || caScore === undefined || examScore === undefined) {
+    res.status(400).json({ error: 'studentId, classId, subject, term, caScore, and examScore are required' });
     return;
   }
-  if (typeof score !== 'number' || score < 0 || score > 100) {
-    res.status(400).json({ error: 'score must be a number between 0 and 100' });
+  if (typeof caScore !== 'number' || caScore < 0 || caScore > 40) {
+    res.status(400).json({ error: 'caScore must be a number between 0 and 40' });
+    return;
+  }
+  if (typeof examScore !== 'number' || examScore < 0 || examScore > 60) {
+    res.status(400).json({ error: 'examScore must be a number between 0 and 60' });
     return;
   }
 
@@ -43,20 +53,21 @@ router.post('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, res
 
   const grade = await Grade.findOneAndUpdate(
     { schoolId, studentId, classId, subject, term },
-    { $set: { score, enteredBy: req.auth!.userId } },
+    { $set: { caScore, examScore, enteredBy: req.auth!.userId } },
     { new: true, upsert: true }
   );
 
+  const total = caScore + examScore;
   if (student.guardianUserId) {
     await notify(
       schoolId,
       student.guardianUserId,
       'grade_posted',
-      `${student.name} received ${score} (${letterGrade(score)}) in ${subject} for ${term}.`
+      `${student.name} received ${total} (${letterGrade(total)}) in ${subject} for ${term}.`
     );
   }
 
-  res.status(200).json({ ...grade.toObject(), letterGrade: letterGrade(grade.score) });
+  res.status(200).json(withDerived(grade));
 });
 
 router.get('/', requireRole('admin', 'teacher', 'parent'), async (req: AuthedRequest, res) => {
@@ -83,7 +94,7 @@ router.get('/', requireRole('admin', 'teacher', 'parent'), async (req: AuthedReq
   }
 
   const grades = await Grade.find(filter).sort({ term: 1, subject: 1 });
-  res.json(grades.map((g) => ({ ...g.toObject(), letterGrade: letterGrade(g.score) })));
+  res.json(grades.map(withDerived));
 });
 
 export default router;

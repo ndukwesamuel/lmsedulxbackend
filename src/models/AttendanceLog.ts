@@ -8,6 +8,7 @@ export interface IAttendanceLog extends Document {
   classId: Types.ObjectId;
   date: Date;
   present: boolean;
+  comment?: string;
   markedBy: Types.ObjectId;
 }
 
@@ -19,6 +20,8 @@ const attendanceLogSchema = new Schema<IAttendanceLog>({
   // calendar day.
   date: { type: Date, required: true },
   present: { type: Boolean, required: true },
+  // Free-text reason, surfaced when a student is marked absent (e.g. "sick").
+  comment: { type: String },
   markedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
 });
 

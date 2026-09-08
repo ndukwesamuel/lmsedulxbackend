@@ -1,7 +1,7 @@
 import { Schema, model, Document, Types } from 'mongoose';
 import { tenantScopePlugin } from '../middleware/tenantScopePlugin';
 
-export type NotificationType = 'attendance_absent' | 'grade_posted' | 'admission_status';
+export type NotificationType = 'attendance_absent' | 'grade_posted' | 'admission_status' | 'announcement';
 
 export interface INotification extends Document {
   _id: Types.ObjectId;
@@ -15,7 +15,7 @@ export interface INotification extends Document {
 
 const notificationSchema = new Schema<INotification>({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-  type: { type: String, enum: ['attendance_absent', 'grade_posted', 'admission_status'], required: true },
+  type: { type: String, enum: ['attendance_absent', 'grade_posted', 'admission_status', 'announcement'], required: true },
   message: { type: String, required: true },
   read: { type: Boolean, required: true, default: false },
   createdAt: { type: Date, default: Date.now },

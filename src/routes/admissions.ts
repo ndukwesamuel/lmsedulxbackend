@@ -2,6 +2,8 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { Admission, ADMISSION_STATUSES, AdmissionStatus } from '../models/Admission';
 import { Student } from '../models/Student';
+import { Class } from '../models/Class';
+import { Fee } from '../models/Fee';
 import { authenticate, AuthedRequest } from '../middleware/authenticate';
 import { requireRole } from '../middleware/requireRole';
 import { isTransitionAllowed } from '../services/admissionTransitions';
@@ -35,9 +37,27 @@ router.post('/', requireRole('admin'), async (req: AuthedRequest, res) => {
   res.status(201).json(admission);
 });
 
+// Capture/update guardian contact details, independent of the status transition.
+router.patch('/:id', requireRole('admin'), async (req: AuthedRequest, res) => {
+  const schoolId = req.auth!.schoolId;
+  const { guardianName, guardianPhone, guardianEmail } = req.body ?? {};
+
+  const admission = await Admission.findOneAndUpdate(
+    { _id: req.params.id, schoolId },
+    { $set: { guardianName, guardianPhone, guardianEmail } },
+    { new: true }
+  );
+  if (!admission) {
+    res.status(404).json({ error: 'Admission not found' });
+    return;
+  }
+
+  res.json(admission);
+});
+
 router.patch('/:id/status', requireRole('admin'), async (req: AuthedRequest, res) => {
   const schoolId = req.auth!.schoolId;
-  const { newStatus, classId, dob } = req.body ?? {};
+  const { newStatus, classId, dob, feeAmount } = req.body ?? {};
 
   if (!newStatus || !ADMISSION_STATUSES.includes(newStatus)) {
     res.status(400).json({ error: 'newStatus is required and must be a valid admission status' });
@@ -73,7 +93,7 @@ router.patch('/:id/status', requireRole('admin'), async (req: AuthedRequest, res
       await admission.save({ session });
 
       if (to === 'Active') {
-        await Student.create(
+        const [student] = await Student.create(
           [
             {
               schoolId,
@@ -86,6 +106,19 @@ router.patch('/:id/status', requireRole('admin'), async (req: AuthedRequest, res
           ],
           { session }
         );
+
+        // Admission Fixes (feedback deck): registration should also capture
+        // the assigned fee structure. feeAmount is optional — a school may
+        // finalize fees separately — so only create a Fee record if given.
+        if (feeAmount !== undefined) {
+          const klass = await Class.findOne({ _id: classId, schoolId }).session(session);
+          if (klass) {
+            await Fee.create(
+              [{ schoolId, studentId: student._id, term: klass.term, amountAssigned: feeAmount, amountPaid: 0 }],
+              { session }
+            );
+          }
+        }
       }
     });
   } finally {

@@ -10,6 +10,10 @@ import attendanceRoutes from './routes/attendance';
 import dashboardRoutes from './routes/dashboard';
 import gradeRoutes from './routes/grades';
 import notificationRoutes from './routes/notifications';
+import feeRoutes from './routes/fees';
+import expenseRoutes from './routes/expenses';
+import announcementRoutes from './routes/announcements';
+import reportCardRoutes from './routes/reportCards';
 
 export function createApp() {
   const app = express();
@@ -28,6 +32,10 @@ export function createApp() {
   app.use('/api/v1/dashboard', dashboardRoutes);
   app.use('/api/v1/grades', gradeRoutes);
   app.use('/api/v1/notifications', notificationRoutes);
+  app.use('/api/v1/fees', feeRoutes);
+  app.use('/api/v1/expenses', expenseRoutes);
+  app.use('/api/v1/announcements', announcementRoutes);
+  app.use('/api/v1/report-cards', reportCardRoutes);
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

@@ -27,6 +27,9 @@ export interface IAdmission extends Document {
   applicantName: string;
   status: AdmissionStatus;
   statusHistory: IStatusHistoryEntry[];
+  guardianName?: string;
+  guardianPhone?: string;
+  guardianEmail?: string;
   createdAt: Date;
 }
 
@@ -43,6 +46,12 @@ const admissionSchema = new Schema<IAdmission>({
   applicantName: { type: String, required: true },
   status: { type: String, enum: ADMISSION_STATUSES, required: true, default: 'Applied' },
   statusHistory: { type: [statusHistorySchema], default: [] },
+  // Contact details for the applicant's parent/guardian, captured any time
+  // before Active (not required at Applied — a school may take a walk-in
+  // application before full contact details are on file).
+  guardianName: { type: String },
+  guardianPhone: { type: String },
+  guardianEmail: { type: String },
   createdAt: { type: Date, default: Date.now },
 });
 

@@ -8,7 +8,8 @@ export interface IGrade extends Document {
   classId: Types.ObjectId;
   subject: string;
   term: string;
-  score: number;
+  caScore: number;
+  examScore: number;
   enteredBy: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -20,8 +21,11 @@ const gradeSchema = new Schema<IGrade>(
     classId: { type: Schema.Types.ObjectId, ref: 'Class', required: true },
     subject: { type: String, required: true },
     term: { type: String, required: true },
-    // 0-100 raw score; letter grade is derived, not stored (see services/grading.ts).
-    score: { type: Number, required: true, min: 0, max: 100 },
+    // Standard CA/Exam split (no scale was specified anywhere in scope for
+    // this build — this mirrors the common CA-out-of-40 + Exam-out-of-60
+    // convention shown in the feedback deck's sample result sheet).
+    caScore: { type: Number, required: true, min: 0, max: 40 },
+    examScore: { type: Number, required: true, min: 0, max: 60 },
     enteredBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   },
   { timestamps: true }

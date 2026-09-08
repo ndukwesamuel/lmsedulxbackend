@@ -66,14 +66,29 @@ describe('Phase 2: grading, parent portal, notifications', () => {
     const okRes = await request(app)
       .post('/api/v1/grades')
       .set('Authorization', `Bearer ${subjectTeacherToken}`)
-      .send({ studentId: student._id.toString(), classId: klass._id.toString(), subject: 'Mathematics', term: '2026 T1', score: 88 });
+      .send({
+        studentId: student._id.toString(),
+        classId: klass._id.toString(),
+        subject: 'Mathematics',
+        term: '2026 T1',
+        caScore: 33,
+        examScore: 55,
+      });
     expect(okRes.status).toBe(200);
+    expect(okRes.body.total).toBe(88);
     expect(okRes.body.letterGrade).toBe('B');
 
     const forbiddenRes = await request(app)
       .post('/api/v1/grades')
       .set('Authorization', `Bearer ${subjectTeacherToken}`)
-      .send({ studentId: student._id.toString(), classId: klass._id.toString(), subject: 'English', term: '2026 T1', score: 70 });
+      .send({
+        studentId: student._id.toString(),
+        classId: klass._id.toString(),
+        subject: 'English',
+        term: '2026 T1',
+        caScore: 30,
+        examScore: 40,
+      });
     expect(forbiddenRes.status).toBe(403);
   });
 
@@ -83,7 +98,14 @@ describe('Phase 2: grading, parent portal, notifications', () => {
     const res = await request(app)
       .post('/api/v1/grades')
       .set('Authorization', `Bearer ${formTeacherToken}`)
-      .send({ studentId: student._id.toString(), classId: klass._id.toString(), subject: 'English', term: '2026 T1', score: 92 });
+      .send({
+        studentId: student._id.toString(),
+        classId: klass._id.toString(),
+        subject: 'English',
+        term: '2026 T1',
+        caScore: 38,
+        examScore: 54,
+      });
     expect(res.status).toBe(200);
   });
 
@@ -93,7 +115,14 @@ describe('Phase 2: grading, parent portal, notifications', () => {
     await request(app)
       .post('/api/v1/grades')
       .set('Authorization', `Bearer ${formTeacherToken}`)
-      .send({ studentId: student._id.toString(), classId: klass._id.toString(), subject: 'English', term: '2026 T1', score: 92 });
+      .send({
+        studentId: student._id.toString(),
+        classId: klass._id.toString(),
+        subject: 'English',
+        term: '2026 T1',
+        caScore: 38,
+        examScore: 54,
+      });
 
     const notifRes = await request(app).get('/api/v1/notifications').set('Authorization', `Bearer ${parentToken}`);
     expect(notifRes.status).toBe(200);

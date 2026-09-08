@@ -4,27 +4,42 @@ import { Student } from '../models/Student';
 import { Class } from '../models/Class';
 import { AttendanceLog } from '../models/AttendanceLog';
 import { Grade } from '../models/Grade';
+import { Fee } from '../models/Fee';
+import { Expense } from '../models/Expense';
 import { toUTCMidnight } from '../utils/date';
 import { letterGrade } from './grading';
 
 export async function getDashboardSummary(schoolId: string | Types.ObjectId) {
-  const [admissionsByStage, totalActiveStudents, todaysAttendance] = await Promise.all([
-    Admission.aggregate([
-      { $match: { schoolId: new Types.ObjectId(schoolId) } },
-      { $group: { _id: '$status', count: { $sum: 1 } } },
-    ]),
-    Student.countDocuments({ schoolId, isActive: true }),
-    AttendanceLog.aggregate([
-      { $match: { schoolId: new Types.ObjectId(schoolId), date: toUTCMidnight(new Date()) } },
-      {
-        $group: {
-          _id: null,
-          totalMarked: { $sum: 1 },
-          present: { $sum: { $cond: ['$present', 1, 0] } },
+  const sid = new Types.ObjectId(schoolId);
+
+  const [admissionsByStage, totalActiveStudents, todaysAttendance, studentsPerClassRows, feeTotals, expenseTotal] =
+    await Promise.all([
+      Admission.aggregate([{ $match: { schoolId: sid } }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+      Student.countDocuments({ schoolId, isActive: true }),
+      AttendanceLog.aggregate([
+        { $match: { schoolId: sid, date: toUTCMidnight(new Date()) } },
+        {
+          $group: {
+            _id: null,
+            totalMarked: { $sum: 1 },
+            present: { $sum: { $cond: ['$present', 1, 0] } },
+          },
         },
-      },
-    ]),
-  ]);
+      ]),
+      Student.aggregate([
+        { $match: { schoolId: sid, isActive: true } },
+        { $group: { _id: '$classId', count: { $sum: 1 } } },
+        { $lookup: { from: 'classes', localField: '_id', foreignField: '_id', as: 'klass' } },
+        { $unwind: '$klass' },
+        { $project: { _id: 0, classId: '$_id', name: '$klass.name', count: 1 } },
+        { $sort: { name: 1 } },
+      ]),
+      Fee.aggregate([
+        { $match: { schoolId: sid } },
+        { $group: { _id: null, totalIncome: { $sum: '$amountPaid' } } },
+      ]),
+      Expense.aggregate([{ $match: { schoolId: sid } }, { $group: { _id: null, totalExpense: { $sum: '$amount' } } }]),
+    ]);
 
   const stageCounts: Record<string, number> = {};
   admissionsByStage.forEach((row: { _id: string; count: number }) => {
@@ -41,6 +56,11 @@ export async function getDashboardSummary(schoolId: string | Types.ObjectId) {
       present: attendanceRow.present,
       totalMarked: attendanceRow.totalMarked,
       rate: attendanceRate,
+    },
+    studentsPerClass: studentsPerClassRows,
+    finance: {
+      totalIncome: feeTotals[0]?.totalIncome ?? 0,
+      totalExpense: expenseTotal[0]?.totalExpense ?? 0,
     },
   };
 }
@@ -95,8 +115,10 @@ export async function getParentDashboard(schoolId: string | Types.ObjectId, pare
         recentGrades: recentGrades.map((g) => ({
           subject: g.subject,
           term: g.term,
-          score: g.score,
-          letterGrade: letterGrade(g.score),
+          caScore: g.caScore,
+          examScore: g.examScore,
+          total: g.caScore + g.examScore,
+          letterGrade: letterGrade(g.caScore + g.examScore),
         })),
       };
     })

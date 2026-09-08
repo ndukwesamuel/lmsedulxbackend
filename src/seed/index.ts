@@ -7,6 +7,10 @@ import { Admission, AdmissionStatus } from '../models/Admission';
 import { AttendanceLog } from '../models/AttendanceLog';
 import { Grade } from '../models/Grade';
 import { Notification } from '../models/Notification';
+import { Fee } from '../models/Fee';
+import { Expense } from '../models/Expense';
+import { Announcement } from '../models/Announcement';
+import { ReportCard } from '../models/ReportCard';
 import { hashPassword } from '../utils/auth';
 import { toUTCMidnight } from '../utils/date';
 
@@ -17,8 +21,8 @@ async function clear() {
   // Model query pipeline) deliberately: this is a full wipe-and-reseed of
   // synthetic data across all schools, not a tenant-scoped application query.
   await Promise.all(
-    [School, User, Class, Student, Admission, AttendanceLog, Grade, Notification].map((m) =>
-      m.collection.deleteMany({})
+    [School, User, Class, Student, Admission, AttendanceLog, Grade, Notification, Fee, Expense, Announcement, ReportCard].map(
+      (m) => m.collection.deleteMany({})
     )
   );
 }
@@ -205,18 +209,21 @@ async function seed() {
     studentsByClass.get(key)!.push(s);
   }
 
+  const ABSENCE_REASONS = ['Sick with flu', 'Family emergency', 'Doctor appointment', 'Travelling with parents'];
   const today = toUTCMidnight(new Date());
   for (let dayOffset = 0; dayOffset < 5; dayOffset++) {
     const date = new Date(today.getTime() - dayOffset * 24 * 60 * 60 * 1000);
     for (const klass of classes) {
       const roster = studentsByClass.get(klass._id.toString()) ?? [];
       for (const student of roster) {
+        const present = Math.random() > 0.1;
         await AttendanceLog.create({
           schoolId,
           studentId: student._id,
           classId: klass._id,
           date,
-          present: Math.random() > 0.1,
+          present,
+          comment: present ? undefined : ABSENCE_REASONS[Math.floor(Math.random() * ABSENCE_REASONS.length)],
           markedBy: klass.formTeacherId,
         });
       }
@@ -237,20 +244,91 @@ async function seed() {
     for (const term of terms) {
       for (const student of roster) {
         for (const { teacherId, subject } of subjectAssignments) {
-          const score = 55 + Math.floor(Math.random() * 45);
-          await Grade.create({ schoolId, studentId: student._id, classId: klass._id, subject, term, score, enteredBy: teacherId });
+          const caScore = 20 + Math.floor(Math.random() * 21); // 20-40
+          const examScore = 30 + Math.floor(Math.random() * 31); // 30-60
+          const total = caScore + examScore;
+          await Grade.create({
+            schoolId,
+            studentId: student._id,
+            classId: klass._id,
+            subject,
+            term,
+            caScore,
+            examScore,
+            enteredBy: teacherId,
+          });
           if (student.guardianUserId) {
             await Notification.create({
               schoolId,
               userId: student.guardianUserId,
               type: 'grade_posted',
-              message: `${student.name} received ${score} in ${subject} for ${term}.`,
+              message: `${student.name} received ${total} in ${subject} for ${term}.`,
               read: term === terms[0],
             });
           }
         }
       }
+
+      // Conduct rating + teacher comment for the current term only, set by
+      // the form teacher — mirrors the report-cards PATCH permission.
+      if (term === terms[terms.length - 1]) {
+        const CONDUCT: Array<'Excellent' | 'Good' | 'Fair' | 'Needs Improvement'> = [
+          'Excellent',
+          'Good',
+          'Fair',
+          'Needs Improvement',
+        ];
+        for (const student of roster) {
+          await ReportCard.create({
+            schoolId,
+            studentId: student._id,
+            classId: klass._id,
+            term,
+            conductRating: CONDUCT[Math.floor(Math.random() * CONDUCT.length)],
+            teacherComment: 'Consistent effort this term; keep it up.',
+            teacherCommentBy: klass.formTeacherId,
+          });
+        }
+      }
     }
+  }
+
+  // Admin remark on the first linked student's current-term report card, and
+  // fee assignment/payment for every active student in the current term.
+  const currentTerm = terms[terms.length - 1];
+  if (linkedStudents[0]) {
+    await ReportCard.updateOne(
+      { schoolId, studentId: linkedStudents[0]._id, term: currentTerm },
+      { $set: { adminRemark: 'Great overall academic improvement demonstrated this term.', adminRemarkBy: admin._id } }
+    );
+  }
+
+  const FEE_AMOUNT = 50000;
+  for (const student of allStudents) {
+    const paid = Math.random();
+    const amountPaid = paid > 0.7 ? FEE_AMOUNT : paid > 0.3 ? Math.floor(FEE_AMOUNT * 0.5) : 0;
+    await Fee.create({ schoolId, studentId: student._id, term: currentTerm, amountAssigned: FEE_AMOUNT, amountPaid });
+  }
+
+  await Expense.create([
+    { schoolId, category: 'Supplies', description: 'Textbooks and stationery', amount: 320000, date: today, createdBy: admin._id },
+    { schoolId, category: 'Maintenance', description: 'Classroom furniture repair', amount: 150000, date: today, createdBy: admin._id },
+    { schoolId, category: 'Utilities', description: 'Electricity and water, Term 1', amount: 210000, date: today, createdBy: admin._id },
+  ]);
+
+  const announcement = await Announcement.create({
+    schoolId,
+    title: 'New Term Resumption',
+    message: 'New term resumption date is September 15th. School fees clearance is required prior to entry.',
+    createdBy: admin._id,
+  });
+  for (const parent of parents) {
+    await Notification.create({
+      schoolId,
+      userId: parent._id,
+      type: 'announcement',
+      message: `${announcement.title}: ${announcement.message}`,
+    });
   }
 
   console.log('Seed complete.');
