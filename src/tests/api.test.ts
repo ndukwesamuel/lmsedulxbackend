@@ -87,8 +87,7 @@ describe('SMIS API', () => {
     expect(createRes.status).toBe(201);
     const admissionId = createRes.body._id;
 
-    const path = ['Reviewed', 'Interview', 'Approved', 'Registered'];
-    for (const newStatus of path) {
+    for (const newStatus of ['Reviewed', 'Interview', 'Approved']) {
       const stepRes = await request(app)
         .patch(`/api/v1/admissions/${admissionId}/status`)
         .set('Authorization', `Bearer ${token}`)
@@ -96,6 +95,29 @@ describe('SMIS API', () => {
       expect(stepRes.status).toBe(200);
       expect(stepRes.body.status).toBe(newStatus);
     }
+
+    // Registered now requires a completed registration form + documents.
+    const PNG =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    await request(app)
+      .patch(`/api/v1/admissions/${admissionId}/registration`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        dob: '2014-05-05',
+        gender: 'Male',
+        residentialAddress: '1 Test Road',
+        guardian: { name: 'Guardian X', phone: '0800' },
+        passportPhoto: PNG,
+        birthCertificate: PNG,
+      });
+
+    const registeredRes = await request(app)
+      .patch(`/api/v1/admissions/${admissionId}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ newStatus: 'Registered' });
+    expect(registeredRes.status).toBe(200);
+    expect(registeredRes.body.status).toBe('Registered');
+    expect(registeredRes.body.registration.registrationNumber).toMatch(/\/\d{4}\/0001$/);
 
     const activeRes = await request(app)
       .patch(`/api/v1/admissions/${admissionId}/status`)

@@ -14,12 +14,15 @@ import feeRoutes from './routes/fees';
 import expenseRoutes from './routes/expenses';
 import announcementRoutes from './routes/announcements';
 import reportCardRoutes from './routes/reportCards';
+import resultReleaseRoutes from './routes/resultReleases';
 
 export function createApp() {
   const app = express();
 
   app.use(cors());
-  app.use(express.json());
+  // Registration documents (passport photo, birth certificate) are posted as
+  // base64 data URIs, so the body can be a few MB.
+  app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/v1/health', (_req, res) => res.json({ ok: true }));
 
@@ -36,6 +39,7 @@ export function createApp() {
   app.use('/api/v1/expenses', expenseRoutes);
   app.use('/api/v1/announcements', announcementRoutes);
   app.use('/api/v1/report-cards', reportCardRoutes);
+  app.use('/api/v1/result-releases', resultReleaseRoutes);
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

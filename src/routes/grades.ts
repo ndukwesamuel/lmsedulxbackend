@@ -6,6 +6,7 @@ import { authenticate, AuthedRequest } from '../middleware/authenticate';
 import { requireRole } from '../middleware/requireRole';
 import { isAuthorizedToGrade, letterGrade } from '../services/grading';
 import { notify } from '../services/notify';
+import { isResultReleased } from '../services/resultRelease';
 
 const router = Router();
 
@@ -57,8 +58,11 @@ router.post('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, res
     { new: true, upsert: true }
   );
 
+  // Only notify the parent with the score itself once the school has
+  // released this class + term. Until then the release endpoint is what
+  // tells parents results are available.
   const total = caScore + examScore;
-  if (student.guardianUserId) {
+  if (student.guardianUserId && (await isResultReleased(schoolId, classId, term))) {
     await notify(
       schoolId,
       student.guardianUserId,
@@ -94,6 +98,23 @@ router.get('/', requireRole('admin', 'teacher', 'parent'), async (req: AuthedReq
   }
 
   const grades = await Grade.find(filter).sort({ term: 1, subject: 1 });
+
+  // Parents only see grades for a class + term the school has released.
+  if (req.auth!.role === 'parent') {
+    const releaseChecks = new Map<string, Promise<boolean>>();
+    const released = await Promise.all(
+      grades.map((g) => {
+        const key = `${g.classId}:${g.term}`;
+        if (!releaseChecks.has(key)) {
+          releaseChecks.set(key, isResultReleased(schoolId, g.classId, g.term));
+        }
+        return releaseChecks.get(key)!;
+      })
+    );
+    res.json(grades.filter((_, i) => released[i]).map(withDerived));
+    return;
+  }
+
   res.json(grades.map(withDerived));
 });
 

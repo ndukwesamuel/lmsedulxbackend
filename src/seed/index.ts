@@ -11,19 +11,71 @@ import { Fee } from '../models/Fee';
 import { Expense } from '../models/Expense';
 import { Announcement } from '../models/Announcement';
 import { ReportCard } from '../models/ReportCard';
+import { ResultRelease } from '../models/ResultRelease';
+import { Counter } from '../models/Counter';
 import { hashPassword } from '../utils/auth';
 import { toUTCMidnight } from '../utils/date';
 
 const SUBJECTS = ['Mathematics', 'English', 'Basic Science', 'Social Studies'];
+
+// 1x1 transparent PNG — stands in for uploaded passport photos / birth
+// certificates so the registration form has realistic sample data.
+const SAMPLE_DOC =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+function sampleRegistration(name: string) {
+  const [first] = name.split(' ');
+  return {
+    dob: new Date(2014, 3, 15),
+    gender: 'Male' as const,
+    placeOfBirth: 'Lagos',
+    nationality: 'Nigerian',
+    healthIssues: '',
+    residentialAddress: '15 Marina Road, Lagos',
+    father: {
+      name: `Mr ${first} Sr`,
+      profession: 'Engineer',
+      lga: 'Eti-Osa',
+      nationality: 'Nigerian',
+      phone: '08030000001',
+      email: `father.${first.toLowerCase()}@example.test`,
+    },
+    mother: {
+      name: `Mrs ${first}`,
+      profession: 'Doctor',
+      lga: 'Eti-Osa',
+      nationality: 'Nigerian',
+      phone: '08030000002',
+      email: `mother.${first.toLowerCase()}@example.test`,
+    },
+    guardian: {},
+    passportPhoto: SAMPLE_DOC,
+    birthCertificate: SAMPLE_DOC,
+    submittedAt: new Date(),
+  };
+}
 
 async function clear() {
   // Bypasses the tenant-scoping plugin (via the raw collection, not the
   // Model query pipeline) deliberately: this is a full wipe-and-reseed of
   // synthetic data across all schools, not a tenant-scoped application query.
   await Promise.all(
-    [School, User, Class, Student, Admission, AttendanceLog, Grade, Notification, Fee, Expense, Announcement, ReportCard].map(
-      (m) => m.collection.deleteMany({})
-    )
+    [
+      School,
+      User,
+      Class,
+      Student,
+      Admission,
+      AttendanceLog,
+      Grade,
+      Notification,
+      Fee,
+      Expense,
+      Announcement,
+      ReportCard,
+      ResultRelease,
+      Counter,
+    ].map((m) => m.collection.deleteMany({}))
   );
 }
 
@@ -35,6 +87,7 @@ async function seed() {
     name: 'Bright Horizons Academy',
     address: '12 Unity Road, Lagos',
     plan: 'pilot',
+    code: 'BHA',
   });
   const schoolId = school._id;
 
@@ -147,6 +200,8 @@ async function seed() {
     { applicantName: 'Applicant Withdrawn Late', path: ['Applied', 'Reviewed', 'Interview', 'Approved', 'Withdrawn'] },
   ];
 
+  const seedYear = new Date().getFullYear();
+  let regSeq = 0;
   for (const plan of plans) {
     const now = new Date();
     const statusHistory = plan.path.map((status, idx) => ({
@@ -156,11 +211,24 @@ async function seed() {
     }));
     const finalStatus = plan.path[plan.path.length - 1];
 
+    // Anyone who has reached Registered (or beyond) has a completed
+    // registration form and a minted registration number.
+    const reachedRegistered = plan.path.includes('Registered');
+    let registration: ReturnType<typeof sampleRegistration> & { registrationNumber?: string } | undefined;
+    if (reachedRegistered) {
+      regSeq += 1;
+      registration = {
+        ...sampleRegistration(plan.applicantName),
+        registrationNumber: `BHA/${seedYear}/${String(regSeq).padStart(4, '0')}`,
+      };
+    }
+
     const admission = await Admission.create({
       schoolId,
       applicantName: plan.applicantName,
       status: finalStatus,
       statusHistory,
+      registration,
     });
 
     if (finalStatus === 'Active') {
@@ -174,6 +242,11 @@ async function seed() {
       });
     }
   }
+  await Counter.findByIdAndUpdate(
+    `reg:${schoolId.toString()}:${seedYear}`,
+    { $set: { seq: regSeq } },
+    { upsert: true }
+  );
 
   // Parent accounts, linked to the first few direct students as guardians —
   // exercises the Phase 2 parent portal (guardianUserId was schema-ready
@@ -330,6 +403,17 @@ async function seed() {
       message: `${announcement.title}: ${announcement.message}`,
     });
   }
+
+  // Release one class's current-term results to the parent portal, leaving
+  // the others unreleased — so the portal shows both states. parent1's child
+  // (Student Direct 1) is in JSS1 Gold, so parent1 can see released results;
+  // parent2 and parent3 see the "not yet released" state.
+  await ResultRelease.create({
+    schoolId,
+    classId: classA._id,
+    term: currentTerm,
+    releasedBy: admin._id,
+  });
 
   console.log('Seed complete.');
   console.log(`School: ${school.name} (${schoolId})`);

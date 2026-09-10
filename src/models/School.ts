@@ -5,6 +5,8 @@ export interface ISchool extends Document {
   name: string;
   address?: string;
   plan: string;
+  // Short prefix for generated registration numbers, e.g. "SMIS" → SMIS/2026/0001.
+  code: string;
   createdAt: Date;
 }
 
@@ -12,6 +14,7 @@ const schoolSchema = new Schema<ISchool>({
   name: { type: String, required: true },
   address: { type: String },
   plan: { type: String, required: true, default: 'pilot' },
+  code: { type: String, required: true, default: 'SCH' },
   createdAt: { type: Date, default: Date.now },
 });
 

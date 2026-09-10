@@ -21,6 +21,35 @@ export interface IStatusHistoryEntry {
   changedBy: Types.ObjectId;
 }
 
+export interface IGuardianDetails {
+  name?: string;
+  profession?: string;
+  lga?: string;
+  nationality?: string;
+  phone?: string;
+  email?: string;
+  relationship?: string;
+}
+
+// The full registration form captured at the Approved → Registered step
+// (mirrors the school's paper form). Document images are stored inline as
+// base64 data URIs — no external file storage in this build.
+export interface IRegistrationDetails {
+  dob?: Date;
+  gender?: 'Male' | 'Female';
+  placeOfBirth?: string;
+  nationality?: string;
+  healthIssues?: string;
+  residentialAddress?: string;
+  father?: IGuardianDetails;
+  mother?: IGuardianDetails;
+  guardian?: IGuardianDetails;
+  passportPhoto?: string;
+  birthCertificate?: string;
+  registrationNumber?: string;
+  submittedAt?: Date;
+}
+
 export interface IAdmission extends Document {
   _id: Types.ObjectId;
   schoolId: Types.ObjectId;
@@ -30,6 +59,7 @@ export interface IAdmission extends Document {
   guardianName?: string;
   guardianPhone?: string;
   guardianEmail?: string;
+  registration?: IRegistrationDetails;
   createdAt: Date;
 }
 
@@ -38,6 +68,38 @@ const statusHistorySchema = new Schema<IStatusHistoryEntry>(
     status: { type: String, enum: ADMISSION_STATUSES, required: true },
     changedAt: { type: Date, required: true, default: Date.now },
     changedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  },
+  { _id: false }
+);
+
+const guardianDetailsSchema = new Schema<IGuardianDetails>(
+  {
+    name: { type: String },
+    profession: { type: String },
+    lga: { type: String },
+    nationality: { type: String },
+    phone: { type: String },
+    email: { type: String },
+    relationship: { type: String },
+  },
+  { _id: false }
+);
+
+const registrationDetailsSchema = new Schema<IRegistrationDetails>(
+  {
+    dob: { type: Date },
+    gender: { type: String, enum: ['Male', 'Female'] },
+    placeOfBirth: { type: String },
+    nationality: { type: String },
+    healthIssues: { type: String },
+    residentialAddress: { type: String },
+    father: { type: guardianDetailsSchema },
+    mother: { type: guardianDetailsSchema },
+    guardian: { type: guardianDetailsSchema },
+    passportPhoto: { type: String },
+    birthCertificate: { type: String },
+    registrationNumber: { type: String },
+    submittedAt: { type: Date },
   },
   { _id: false }
 );
@@ -52,6 +114,7 @@ const admissionSchema = new Schema<IAdmission>({
   guardianName: { type: String },
   guardianPhone: { type: String },
   guardianEmail: { type: String },
+  registration: { type: registrationDetailsSchema },
   createdAt: { type: Date, default: Date.now },
 });
 

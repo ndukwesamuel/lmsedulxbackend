@@ -162,11 +162,18 @@ describe('Phase 3: finance, conduct/comments, announcements', () => {
       .set('Authorization', `Bearer ${formTeacherToken}`)
       .send({ classId: klass._id.toString(), date: '2026-02-01', entries: [{ studentId: student._id.toString(), present: true }] });
 
+    // The school releases this class + term so the parent can see the results.
+    await request(app)
+      .post('/api/v1/result-releases')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ classId: klass._id.toString(), term: '2026 T1' });
+
     const res = await request(app)
       .get(`/api/v1/report-cards/${student._id.toString()}?term=2026 T1`)
       .set('Authorization', `Bearer ${parentToken}`);
 
     expect(res.status).toBe(200);
+    expect(res.body.released).toBe(true);
     expect(res.body.subjects).toEqual([{ subject: 'Math', caScore: 35, examScore: 50, total: 85, letterGrade: 'B' }]);
     expect(res.body.conductRating).toBe('Good');
     expect(res.body.teacherComment).toBe('Solid term');

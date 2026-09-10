@@ -109,25 +109,42 @@ describe('Phase 2: grading, parent portal, notifications', () => {
     expect(res.status).toBe(200);
   });
 
-  it('posting a grade notifies the linked guardian, and the parent can read it', async () => {
-    const { klass, student, formTeacherToken, parentToken } = await setupSchool();
+  it('notifies the linked guardian of a grade only once the class+term is released', async () => {
+    const { klass, student, adminToken, formTeacherToken, parentToken } = await setupSchool();
 
-    await request(app)
-      .post('/api/v1/grades')
-      .set('Authorization', `Bearer ${formTeacherToken}`)
-      .send({
-        studentId: student._id.toString(),
-        classId: klass._id.toString(),
-        subject: 'English',
-        term: '2026 T1',
-        caScore: 38,
-        examScore: 54,
-      });
+    const postGrade = () =>
+      request(app)
+        .post('/api/v1/grades')
+        .set('Authorization', `Bearer ${formTeacherToken}`)
+        .send({
+          studentId: student._id.toString(),
+          classId: klass._id.toString(),
+          subject: 'English',
+          term: '2026 T1',
+          caScore: 38,
+          examScore: 54,
+        });
 
-    const notifRes = await request(app).get('/api/v1/notifications').set('Authorization', `Bearer ${parentToken}`);
+    await postGrade();
+
+    // Not released yet — no grade notification leaks the score to the parent.
+    let notifRes = await request(app).get('/api/v1/notifications').set('Authorization', `Bearer ${parentToken}`);
     expect(notifRes.status).toBe(200);
-    expect(notifRes.body).toHaveLength(1);
-    expect(notifRes.body[0].type).toBe('grade_posted');
+    expect(notifRes.body).toHaveLength(0);
+
+    // School releases the class+term; parents are told results are available.
+    await request(app)
+      .post('/api/v1/result-releases')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ classId: klass._id.toString(), term: '2026 T1' });
+
+    notifRes = await request(app).get('/api/v1/notifications').set('Authorization', `Bearer ${parentToken}`);
+    expect(notifRes.body.some((n: { type: string }) => n.type === 'grade_posted')).toBe(true);
+
+    // Subsequent grade edits now do notify with the score.
+    await postGrade();
+    notifRes = await request(app).get('/api/v1/notifications').set('Authorization', `Bearer ${parentToken}`);
+    expect(notifRes.body.filter((n: { type: string }) => n.type === 'grade_posted').length).toBeGreaterThanOrEqual(2);
   });
 
   it('a parent can only see their own child, never another student', async () => {

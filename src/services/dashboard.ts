@@ -6,6 +6,7 @@ import { AttendanceLog } from '../models/AttendanceLog';
 import { Grade } from '../models/Grade';
 import { Fee } from '../models/Fee';
 import { Expense } from '../models/Expense';
+import { ResultRelease } from '../models/ResultRelease';
 import { toUTCMidnight } from '../utils/date';
 import { letterGrade } from './grading';
 
@@ -103,10 +104,14 @@ export async function getParentDashboard(schoolId: string | Types.ObjectId, pare
 
   const summaries = await Promise.all(
     children.map(async (child) => {
-      const [todayLog, recentGrades] = await Promise.all([
+      const [todayLog, allRecentGrades, releases] = await Promise.all([
         AttendanceLog.findOne({ schoolId, studentId: child._id, date: today }),
-        Grade.find({ schoolId, studentId: child._id }).sort({ updatedAt: -1 }).limit(5),
+        Grade.find({ schoolId, studentId: child._id }).sort({ updatedAt: -1 }),
+        ResultRelease.find({ schoolId, classId: child.classId }),
       ]);
+      // Parents only see grades for a term the school has released for this class.
+      const releasedTerms = new Set(releases.map((r) => r.term));
+      const recentGrades = allRecentGrades.filter((g) => releasedTerms.has(g.term)).slice(0, 5);
       return {
         studentId: child._id,
         name: child.name,
