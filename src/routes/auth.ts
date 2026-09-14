@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { User } from '../models/User';
 import { comparePassword, signToken } from '../utils/auth';
 
@@ -7,22 +8,40 @@ const router = Router();
 router.post('/login', async (req, res) => {
   const { email, password, schoolId } = req.body ?? {};
 
-  if (!email || !password || !schoolId) {
-    res.status(400).json({ error: 'email, password, and schoolId are required' });
+  if (!email || !password) {
+    res.status(400).json({ error: 'email and password are required' });
     return;
   }
 
-  // schoolId from the client is trusted ONLY here, at login, to locate the
-  // account — never afterwards. Every subsequent request is scoped by the
-  // schoolId embedded in the issued JWT, not by anything the client sends.
-  const user = await User.findOne({ schoolId, email: String(email).toLowerCase() }).select('+passwordHash');
+  // Email is only unique per-schoolId (PRD 5), not globally, so a bare
+  // email+password login has to consider every account with that email and
+  // find the one whose password actually matches — before we know which
+  // school, so the tenant-scoping plugin's schoolId requirement can't apply
+  // here. This deliberately goes through the raw driver collection (same
+  // pattern as the seed script's wipe) instead of weakening that guard for
+  // every other query in the app. schoolId is accepted for backward
+  // compatibility (narrows the candidate set) but is never trusted on its
+  // own — the matched user's own schoolId is what goes in the JWT, never
+  // anything the client supplied. Every subsequent request is scoped by
+  // that embedded schoolId, not by anything the client sends.
+  const filter: Record<string, unknown> = { email: String(email).toLowerCase() };
+  // The raw driver does no schema-based casting (unlike Mongoose queries),
+  // so a string schoolId has to be cast to ObjectId by hand or it matches
+  // nothing against the stored ObjectId field.
+  if (schoolId && mongoose.isValidObjectId(schoolId)) {
+    filter.schoolId = new mongoose.Types.ObjectId(schoolId);
+  }
+  const candidates = await User.collection.find(filter).toArray();
+
+  let user: (typeof candidates)[number] | null = null;
+  for (const candidate of candidates) {
+    if (candidate.passwordHash && (await comparePassword(password, candidate.passwordHash))) {
+      user = candidate;
+      break;
+    }
+  }
+
   if (!user) {
-    res.status(401).json({ error: 'Invalid credentials' });
-    return;
-  }
-
-  const valid = await comparePassword(password, user.passwordHash);
-  if (!valid) {
     res.status(401).json({ error: 'Invalid credentials' });
     return;
   }

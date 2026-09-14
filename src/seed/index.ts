@@ -423,6 +423,20 @@ async function seed() {
   console.log(`Direct students: ${directStudents.length}, Classes: ${classes.length}, Admissions: ${plans.length}`);
 }
 
+// This script wipes and rebuilds every collection (see clear() above) — an
+// accidental run against the live database has already happened once,
+// regenerating the School ID and every login. It now refuses to run at all
+// unless invoked with an explicit --yes-i-want-to-wipe-the-database flag, so
+// a bare `npm run seed` (or a slip of a command) can never do it again.
+if (!process.argv.includes('--yes-i-want-to-wipe-the-database')) {
+  console.error(
+    'Refusing to run: this wipes every collection for the school currently in MONGO_URI.\n' +
+      'If you really mean to reseed, run:\n' +
+      '  npm run seed -- --yes-i-want-to-wipe-the-database'
+  );
+  process.exit(1);
+}
+
 seed()
   .then(() => disconnectDB())
   .then(() => process.exit(0))

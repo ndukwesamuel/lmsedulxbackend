@@ -63,6 +63,55 @@ describe('SMIS API', () => {
     expect(res.body.name).toBe('Jane Doe');
   });
 
+  it('logs in with email + password only, no schoolId required', async () => {
+    await makeSchoolWithAdmin('No SchoolId School', 'noid@test.school');
+
+    const res = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'noid@test.school', password: 'Password123!' });
+    expect(res.status).toBe(200);
+    expect(res.body.token).toBeTruthy();
+    expect(res.body.user.email).toBe('noid@test.school');
+  });
+
+  it('resolves the right account by password when the same email exists in two schools', async () => {
+    const schoolA = await School.create({ name: 'Collision A', plan: 'pilot' });
+    const schoolB = await School.create({ name: 'Collision B', plan: 'pilot' });
+    await User.create({
+      schoolId: schoolA._id,
+      role: 'admin',
+      name: 'Admin A',
+      email: 'shared@dup.school',
+      passwordHash: await hashPassword('PasswordA1!'),
+    });
+    await User.create({
+      schoolId: schoolB._id,
+      role: 'admin',
+      name: 'Admin B',
+      email: 'shared@dup.school',
+      passwordHash: await hashPassword('PasswordB1!'),
+    });
+
+    const resA = await request(app).post('/api/v1/auth/login').send({ email: 'shared@dup.school', password: 'PasswordA1!' });
+    expect(resA.status).toBe(200);
+    expect(resA.body.user.schoolId).toBe(schoolA._id.toString());
+
+    const resB = await request(app).post('/api/v1/auth/login').send({ email: 'shared@dup.school', password: 'PasswordB1!' });
+    expect(resB.status).toBe(200);
+    expect(resB.body.user.schoolId).toBe(schoolB._id.toString());
+  });
+
+  it('rejects login with a wrong password and no email', async () => {
+    const noEmail = await request(app).post('/api/v1/auth/login').send({ password: 'x' });
+    expect(noEmail.status).toBe(400);
+
+    await makeSchoolWithAdmin('Wrong Pw School', 'wrongpw@test.school');
+    const wrongPw = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'wrongpw@test.school', password: 'nope' });
+    expect(wrongPw.status).toBe(401);
+  });
+
   it('walks an admission through the full path to Active and creates a Student', async () => {
     const { token } = await makeSchoolWithAdmin('Path School', 'admin@path.school');
     const school = await School.findOne({ name: 'Path School' });
