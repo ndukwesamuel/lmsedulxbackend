@@ -88,6 +88,7 @@ async function seed() {
     address: '12 Unity Road, Lagos',
     plan: 'pilot',
     code: 'BHA',
+    slug: 'bright-horizons',
   });
   const schoolId = school._id;
 

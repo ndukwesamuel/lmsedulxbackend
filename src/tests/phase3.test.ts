@@ -28,7 +28,7 @@ describe('Phase 3: finance, conduct/comments, announcements', () => {
   });
 
   async function setupSchool() {
-    const school = await School.create({ name: 'Finance School', plan: 'pilot' });
+    const school = await School.create({ name: 'Finance School', plan: 'pilot', slug: `finance-school-${Date.now()}` });
     const passwordHash = await hashPassword('Password123!');
     const admin = await User.create({ schoolId: school._id, role: 'admin', name: 'Admin', email: 'admin@fin.school', passwordHash });
     const formTeacher = await User.create({ schoolId: school._id, role: 'teacher', name: 'Form T', email: 'form@fin.school', passwordHash });

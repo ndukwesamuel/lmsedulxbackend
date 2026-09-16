@@ -28,7 +28,7 @@ describe('Phase 2: grading, parent portal, notifications', () => {
   });
 
   async function setupSchool() {
-    const school = await School.create({ name: 'Grading School', plan: 'pilot' });
+    const school = await School.create({ name: 'Grading School', plan: 'pilot', slug: `grading-school-${Date.now()}` });
     const passwordHash = await hashPassword('Password123!');
     const admin = await User.create({ schoolId: school._id, role: 'admin', name: 'Admin', email: 'admin@grading.school', passwordHash });
     const formTeacher = await User.create({ schoolId: school._id, role: 'teacher', name: 'Form T', email: 'form@grading.school', passwordHash });

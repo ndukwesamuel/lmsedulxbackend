@@ -30,7 +30,7 @@ describe('Phase 4: registration form + results release gate', () => {
   });
 
   async function setup() {
-    const school = await School.create({ name: 'Reg School', plan: 'pilot', code: 'RGS' });
+    const school = await School.create({ name: 'Reg School', plan: 'pilot', code: 'RGS', slug: `reg-school-${Date.now()}` });
     const passwordHash = await hashPassword('Password123!');
     const admin = await User.create({ schoolId: school._id, role: 'admin', name: 'Admin', email: 'a@r.school', passwordHash });
     const teacher = await User.create({ schoolId: school._id, role: 'teacher', name: 'T', email: 't@r.school', passwordHash });

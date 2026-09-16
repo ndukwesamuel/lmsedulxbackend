@@ -15,9 +15,16 @@ import expenseRoutes from './routes/expenses';
 import announcementRoutes from './routes/announcements';
 import reportCardRoutes from './routes/reportCards';
 import resultReleaseRoutes from './routes/resultReleases';
+import schoolRoutes from './routes/school';
+import publicRoutes from './routes/public';
 
 export function createApp() {
   const app = express();
+
+  // Railway sits in front of the app behind a proxy; trust its
+  // X-Forwarded-For so req.ip reflects the real client (used by the public
+  // apply-form rate limiter), not Railway's edge.
+  app.set('trust proxy', 1);
 
   app.use(cors());
   // Registration documents (passport photo, birth certificate) are posted as
@@ -40,6 +47,8 @@ export function createApp() {
   app.use('/api/v1/announcements', announcementRoutes);
   app.use('/api/v1/report-cards', reportCardRoutes);
   app.use('/api/v1/result-releases', resultReleaseRoutes);
+  app.use('/api/v1/school', schoolRoutes);
+  app.use('/api/v1/public', publicRoutes);
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

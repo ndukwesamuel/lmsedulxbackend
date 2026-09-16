@@ -18,7 +18,9 @@ export type AdmissionStatus = (typeof ADMISSION_STATUSES)[number];
 export interface IStatusHistoryEntry {
   status: AdmissionStatus;
   changedAt: Date;
-  changedBy: Types.ObjectId;
+  // Absent for the initial "Applied" entry of a public self-submission —
+  // there is no staff actor for that step (see routes/public.ts).
+  changedBy?: Types.ObjectId;
 }
 
 export interface IGuardianDetails {
@@ -50,6 +52,8 @@ export interface IRegistrationDetails {
   submittedAt?: Date;
 }
 
+export type AdmissionSource = 'admin' | 'public';
+
 export interface IAdmission extends Document {
   _id: Types.ObjectId;
   schoolId: Types.ObjectId;
@@ -60,6 +64,9 @@ export interface IAdmission extends Document {
   guardianPhone?: string;
   guardianEmail?: string;
   registration?: IRegistrationDetails;
+  // Whether this application was created by staff in the admin UI, or
+  // submitted directly by a parent via the public /apply/:slug link.
+  source: AdmissionSource;
   createdAt: Date;
 }
 
@@ -67,7 +74,7 @@ const statusHistorySchema = new Schema<IStatusHistoryEntry>(
   {
     status: { type: String, enum: ADMISSION_STATUSES, required: true },
     changedAt: { type: Date, required: true, default: Date.now },
-    changedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    changedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { _id: false }
 );
@@ -115,6 +122,7 @@ const admissionSchema = new Schema<IAdmission>({
   guardianPhone: { type: String },
   guardianEmail: { type: String },
   registration: { type: registrationDetailsSchema },
+  source: { type: String, enum: ['admin', 'public'], required: true, default: 'admin' },
   createdAt: { type: Date, default: Date.now },
 });
 

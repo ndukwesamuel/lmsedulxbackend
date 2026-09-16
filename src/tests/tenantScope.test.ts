@@ -37,8 +37,8 @@ describe('tenant-scoping plugin', () => {
   });
 
   it('allows a query scoped by schoolId and only returns that school\'s data', async () => {
-    const schoolA = await School.create({ name: 'School A', plan: 'pilot' });
-    const schoolB = await School.create({ name: 'School B', plan: 'pilot' });
+    const schoolA = await School.create({ name: 'School A', plan: 'pilot', slug: `school-a-${Date.now()}` });
+    const schoolB = await School.create({ name: 'School B', plan: 'pilot', slug: `school-b-${Date.now()}` });
 
     const passwordHash = await hashPassword('pw');
     await User.create({ schoolId: schoolA._id, role: 'admin', name: 'Admin A', email: 'admin@a.test', passwordHash });

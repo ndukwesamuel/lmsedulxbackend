@@ -9,7 +9,7 @@ import { hashPassword } from '../utils/auth';
 const app = createApp();
 
 async function makeSchoolWithAdmin(schoolName: string, adminEmail: string) {
-  const school = await School.create({ name: schoolName, plan: 'pilot' });
+  const school = await School.create({ name: schoolName, plan: 'pilot', slug: `${schoolName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}-${Math.random().toString(36).slice(2)}` });
   const passwordHash = await hashPassword('Password123!');
   const admin = await User.create({
     schoolId: school._id,
@@ -75,8 +75,8 @@ describe('SMIS API', () => {
   });
 
   it('resolves the right account by password when the same email exists in two schools', async () => {
-    const schoolA = await School.create({ name: 'Collision A', plan: 'pilot' });
-    const schoolB = await School.create({ name: 'Collision B', plan: 'pilot' });
+    const schoolA = await School.create({ name: 'Collision A', plan: 'pilot', slug: `collision-a-${Date.now()}` });
+    const schoolB = await School.create({ name: 'Collision B', plan: 'pilot', slug: `collision-b-${Date.now()}` });
     await User.create({
       schoolId: schoolA._id,
       role: 'admin',
