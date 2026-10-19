@@ -21,14 +21,11 @@ import publicRoutes from './routes/public';
 export function createApp() {
   const app = express();
 
-  // Railway sits in front of the app behind a proxy; trust its
-  // X-Forwarded-For so req.ip reflects the real client (used by the public
-  // apply-form rate limiter), not Railway's edge.
+
   app.set('trust proxy', 1);
 
   app.use(cors());
-  // Registration documents (passport photo, birth certificate) are posted as
-  // base64 data URIs, so the body can be a few MB.
+
   app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/v1/health', (_req, res) => res.json({ ok: true }));
