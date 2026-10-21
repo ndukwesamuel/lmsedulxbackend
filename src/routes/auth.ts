@@ -35,6 +35,7 @@ router.post('/login', async (req, res) => {
 
   let user: (typeof candidates)[number] | null = null;
   for (const candidate of candidates) {
+    if (candidate.isActive === false) continue;
     if (candidate.passwordHash && (await comparePassword(password, candidate.passwordHash))) {
       user = candidate;
       break;
