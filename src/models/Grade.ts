@@ -6,6 +6,9 @@ export interface IGrade extends Document {
   schoolId: Types.ObjectId;
   studentId: Types.ObjectId;
   classId: Types.ObjectId;
+  subjectId: Types.ObjectId;
+  // Copy of the subject's name for display; kept in sync when an admin
+  // renames the subject (routes/subjects.ts).
   subject: string;
   term: string;
   caScore: number;
@@ -19,6 +22,7 @@ const gradeSchema = new Schema<IGrade>(
   {
     studentId: { type: Schema.Types.ObjectId, ref: 'Student', required: true },
     classId: { type: Schema.Types.ObjectId, ref: 'Class', required: true },
+    subjectId: { type: Schema.Types.ObjectId, ref: 'Subject', required: true },
     subject: { type: String, required: true },
     term: { type: String, required: true },
     // Standard CA/Exam split (no scale was specified anywhere in scope for
@@ -34,6 +38,6 @@ const gradeSchema = new Schema<IGrade>(
 gradeSchema.plugin(tenantScopePlugin);
 
 // One grade per student per subject per term per class; re-entering updates it.
-gradeSchema.index({ schoolId: 1, studentId: 1, classId: 1, subject: 1, term: 1 }, { unique: true });
+gradeSchema.index({ schoolId: 1, studentId: 1, classId: 1, subjectId: 1, term: 1 }, { unique: true });
 
 export const Grade = model<IGrade>('Grade', gradeSchema);

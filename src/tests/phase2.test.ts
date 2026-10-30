@@ -5,6 +5,7 @@ import { School } from '../models/School';
 import { User } from '../models/User';
 import { Class } from '../models/Class';
 import { Student } from '../models/Student';
+import { Subject } from '../models/Subject';
 import { hashPassword } from '../utils/auth';
 
 const app = createApp();
@@ -28,19 +29,22 @@ describe('Phase 2: grading, parent portal, notifications', () => {
   });
 
   async function setupSchool() {
-    const school = await School.create({ name: 'Grading School', plan: 'pilot', slug: `grading-school-${Date.now()}` });
+    const school = await School.create({ name: 'Grading School', plan: 'pilot', slug: `grading-school-${Date.now()}`, terms: ['2026 T1'], currentTerm: '2026 T1' });
     const passwordHash = await hashPassword('Password123!');
     const admin = await User.create({ schoolId: school._id, role: 'admin', name: 'Admin', email: 'admin@grading.school', passwordHash });
     const formTeacher = await User.create({ schoolId: school._id, role: 'teacher', name: 'Form T', email: 'form@grading.school', passwordHash });
     const subjectTeacher = await User.create({ schoolId: school._id, role: 'teacher', name: 'Subject T', email: 'subject@grading.school', passwordHash });
     const parent = await User.create({ schoolId: school._id, role: 'parent', name: 'Parent', email: 'parent@grading.school', passwordHash });
 
+    const [maths, english] = await Subject.create([
+      { schoolId: school._id, name: 'Mathematics', nameKey: 'mathematics' },
+      { schoolId: school._id, name: 'English', nameKey: 'english' },
+    ]);
     const klass = await Class.create({
       schoolId: school._id,
       name: 'JSS1',
-      term: '2026 T1',
       formTeacherId: formTeacher._id,
-      subjectTeachers: [{ teacherId: subjectTeacher._id, subject: 'Mathematics' }],
+      subjects: [{ subjectId: maths._id, teacherId: subjectTeacher._id }, { subjectId: english._id }],
     });
 
     const student = await Student.create({
@@ -57,11 +61,11 @@ describe('Phase 2: grading, parent portal, notifications', () => {
     const subjectTeacherToken = await loginAs(school._id.toString(), 'subject@grading.school', 'Password123!');
     const parentToken = await loginAs(school._id.toString(), 'parent@grading.school', 'Password123!');
 
-    return { school, klass, student, adminToken, formTeacherToken, subjectTeacherToken, parentToken };
+    return { school, klass, student, maths, english, adminToken, formTeacherToken, subjectTeacherToken, parentToken };
   }
 
   it('lets a subject teacher grade only their own subject', async () => {
-    const { klass, student, subjectTeacherToken } = await setupSchool();
+    const { klass, student, maths, english, subjectTeacherToken } = await setupSchool();
 
     const okRes = await request(app)
       .post('/api/v1/grades')
@@ -69,14 +73,15 @@ describe('Phase 2: grading, parent portal, notifications', () => {
       .send({
         studentId: student._id.toString(),
         classId: klass._id.toString(),
-        subject: 'Mathematics',
+        subjectId: maths._id.toString(),
         term: '2026 T1',
         caScore: 33,
         examScore: 55,
       });
     expect(okRes.status).toBe(200);
     expect(okRes.body.total).toBe(88);
-    expect(okRes.body.letterGrade).toBe('B');
+    expect(okRes.body.letterGrade).toBe('A');
+    expect(okRes.body.subject).toBe('Mathematics');
 
     const forbiddenRes = await request(app)
       .post('/api/v1/grades')
@@ -84,7 +89,7 @@ describe('Phase 2: grading, parent portal, notifications', () => {
       .send({
         studentId: student._id.toString(),
         classId: klass._id.toString(),
-        subject: 'English',
+        subjectId: english._id.toString(),
         term: '2026 T1',
         caScore: 30,
         examScore: 40,
@@ -93,7 +98,7 @@ describe('Phase 2: grading, parent portal, notifications', () => {
   });
 
   it('lets the form teacher grade any subject on their class', async () => {
-    const { klass, student, formTeacherToken } = await setupSchool();
+    const { klass, student, english, formTeacherToken } = await setupSchool();
 
     const res = await request(app)
       .post('/api/v1/grades')
@@ -101,7 +106,7 @@ describe('Phase 2: grading, parent portal, notifications', () => {
       .send({
         studentId: student._id.toString(),
         classId: klass._id.toString(),
-        subject: 'English',
+        subjectId: english._id.toString(),
         term: '2026 T1',
         caScore: 38,
         examScore: 54,
@@ -110,7 +115,7 @@ describe('Phase 2: grading, parent portal, notifications', () => {
   });
 
   it('notifies the linked guardian of a grade only once the class+term is released', async () => {
-    const { klass, student, adminToken, formTeacherToken, parentToken } = await setupSchool();
+    const { klass, student, english, adminToken, formTeacherToken, parentToken } = await setupSchool();
 
     const postGrade = () =>
       request(app)
@@ -119,7 +124,7 @@ describe('Phase 2: grading, parent portal, notifications', () => {
         .send({
           studentId: student._id.toString(),
           classId: klass._id.toString(),
-          subject: 'English',
+          subjectId: english._id.toString(),
           term: '2026 T1',
           caScore: 38,
           examScore: 54,

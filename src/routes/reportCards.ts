@@ -6,8 +6,9 @@ import { Class } from '../models/Class';
 import { AttendanceLog } from '../models/AttendanceLog';
 import { authenticate, AuthedRequest } from '../middleware/authenticate';
 import { requireRole } from '../middleware/requireRole';
-import { letterGrade } from '../services/grading';
+import { gradeBandFor, getGradingScale, teachesOnClass } from '../services/grading';
 import { isResultReleased } from '../services/resultRelease';
+import { isSchoolTerm } from '../services/terms';
 
 const router = Router();
 
@@ -24,6 +25,10 @@ router.patch('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, re
   }
   if (conductRating && !CONDUCT_RATINGS.includes(conductRating)) {
     res.status(400).json({ error: `conductRating must be one of: ${CONDUCT_RATINGS.join(', ')}` });
+    return;
+  }
+  if (!(await isSchoolTerm(schoolId, term))) {
+    res.status(400).json({ error: `${term} is not one of the school’s terms` });
     return;
   }
 
@@ -100,17 +105,13 @@ router.get('/:studentId', requireRole('admin', 'teacher', 'parent'), async (req:
   }
   if (req.auth!.role === 'teacher') {
     const klass = await Class.findOne({ _id: student.classId, schoolId });
-    const isAttached =
-      klass &&
-      (klass.formTeacherId.toString() === req.auth!.userId ||
-        klass.subjectTeachers.some((st) => st.teacherId.toString() === req.auth!.userId));
-    if (!isAttached) {
+    if (!klass || !teachesOnClass(klass, req.auth!.userId)) {
       res.status(403).json({ error: 'You may only view result cards for students in your class(es)' });
       return;
     }
   }
 
-  const [grades, reportCard, attendanceLogs, released] = await Promise.all([
+  const [grades, reportCard, attendanceLogs, released, scale] = await Promise.all([
     Grade.find({ schoolId, studentId: student._id, term }).sort({ subject: 1 }),
     ReportCard.findOne({ schoolId, studentId: student._id, term }),
     // Note: AttendanceLog has no `term` field (PRD's schema tracks date only),
@@ -118,6 +119,7 @@ router.get('/:studentId', requireRole('admin', 'teacher', 'parent'), async (req:
     // not scoped to this specific term.
     AttendanceLog.find({ schoolId, studentId: student._id, classId: student.classId }),
     isResultReleased(schoolId, student.classId, term as string),
+    getGradingScale(schoolId),
   ]);
 
   const present = attendanceLogs.filter((l) => l.present).length;
@@ -148,13 +150,18 @@ router.get('/:studentId', requireRole('admin', 'teacher', 'parent'), async (req:
     student: { id: student._id, name: student.name, classId: student.classId },
     term,
     released,
-    subjects: grades.map((g) => ({
-      subject: g.subject,
-      caScore: g.caScore,
-      examScore: g.examScore,
-      total: g.caScore + g.examScore,
-      letterGrade: letterGrade(g.caScore + g.examScore),
-    })),
+    subjects: grades.map((g) => {
+      const total = g.caScore + g.examScore;
+      const band = gradeBandFor(total, scale);
+      return {
+        subject: g.subject,
+        caScore: g.caScore,
+        examScore: g.examScore,
+        total,
+        letterGrade: band.grade,
+        remark: band.remark,
+      };
+    }),
     conductRating: reportCard?.conductRating ?? null,
     teacherComment: reportCard?.teacherComment ?? null,
     adminRemark: reportCard?.adminRemark ?? null,

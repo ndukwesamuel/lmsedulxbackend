@@ -1,29 +1,33 @@
 import { Router } from 'express';
+import { Types } from 'mongoose';
 import { Grade } from '../models/Grade';
 import { Class } from '../models/Class';
 import { Student } from '../models/Student';
+import { Subject } from '../models/Subject';
+import { IGradeBand } from '../models/School';
 import { authenticate, AuthedRequest } from '../middleware/authenticate';
 import { requireRole } from '../middleware/requireRole';
-import { isAuthorizedToGrade, letterGrade } from '../services/grading';
+import { findClassSubject, getGradingScale, isAuthorizedToGrade, letterGrade } from '../services/grading';
 import { notify } from '../services/notify';
 import { isResultReleased } from '../services/resultRelease';
+import { isSchoolTerm } from '../services/terms';
 
 const router = Router();
 
 router.use(authenticate);
 
-function withDerived(grade: { toObject: () => any }) {
+function withDerived(grade: { toObject: () => any }, scale: IGradeBand[]) {
   const g = grade.toObject();
   const total = g.caScore + g.examScore;
-  return { ...g, total, letterGrade: letterGrade(total) };
+  return { ...g, total, letterGrade: letterGrade(total, scale) };
 }
 
 router.post('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, res) => {
   const schoolId = req.auth!.schoolId;
-  const { studentId, classId, subject, term, caScore, examScore } = req.body ?? {};
+  const { studentId, classId, subjectId, term, caScore, examScore } = req.body ?? {};
 
-  if (!studentId || !classId || !subject || !term || caScore === undefined || examScore === undefined) {
-    res.status(400).json({ error: 'studentId, classId, subject, term, caScore, and examScore are required' });
+  if (!studentId || !classId || !subjectId || !term || caScore === undefined || examScore === undefined) {
+    res.status(400).json({ error: 'studentId, classId, subjectId, term, caScore, and examScore are required' });
     return;
   }
   if (typeof caScore !== 'number' || caScore < 0 || caScore > 40) {
@@ -34,6 +38,14 @@ router.post('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, res
     res.status(400).json({ error: 'examScore must be a number between 0 and 60' });
     return;
   }
+  if (!Types.ObjectId.isValid(subjectId)) {
+    res.status(400).json({ error: 'Invalid subjectId' });
+    return;
+  }
+  if (!(await isSchoolTerm(schoolId, term))) {
+    res.status(400).json({ error: `${term} is not one of the school’s terms` });
+    return;
+  }
 
   const klass = await Class.findOne({ _id: classId, schoolId });
   if (!klass) {
@@ -41,7 +53,13 @@ router.post('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, res
     return;
   }
 
-  if (req.auth!.role === 'teacher' && !isAuthorizedToGrade(klass, req.auth!.userId, subject)) {
+  const subject = await Subject.findOne({ _id: subjectId, schoolId, isActive: true });
+  if (!subject || !findClassSubject(klass, subjectId)) {
+    res.status(400).json({ error: 'This subject is not taken by this class' });
+    return;
+  }
+
+  if (req.auth!.role === 'teacher' && !isAuthorizedToGrade(klass, req.auth!.userId, subjectId)) {
     res.status(403).json({ error: 'You may only enter grades for a subject you teach on this class' });
     return;
   }
@@ -53,25 +71,26 @@ router.post('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, res
   }
 
   const grade = await Grade.findOneAndUpdate(
-    { schoolId, studentId, classId, subject, term },
-    { $set: { caScore, examScore, enteredBy: req.auth!.userId } },
+    { schoolId, studentId, classId, subjectId: subject._id, term },
+    { $set: { subject: subject.name, caScore, examScore, enteredBy: req.auth!.userId } },
     { new: true, upsert: true }
   );
 
   // Only notify the parent with the score itself once the school has
   // released this class + term. Until then the release endpoint is what
   // tells parents results are available.
+  const scale = await getGradingScale(schoolId);
   const total = caScore + examScore;
   if (student.guardianUserId && (await isResultReleased(schoolId, classId, term))) {
     await notify(
       schoolId,
       student.guardianUserId,
       'grade_posted',
-      `${student.name} received ${total} (${letterGrade(total)}) in ${subject} for ${term}.`
+      `${student.name} received ${total} (${letterGrade(total, scale)}) in ${subject.name} for ${term}.`
     );
   }
 
-  res.status(200).json(withDerived(grade));
+  res.status(200).json(withDerived(grade, scale));
 });
 
 router.get('/', requireRole('admin', 'teacher', 'parent'), async (req: AuthedRequest, res) => {
@@ -97,7 +116,7 @@ router.get('/', requireRole('admin', 'teacher', 'parent'), async (req: AuthedReq
     filter.studentId = studentId;
   }
 
-  const grades = await Grade.find(filter).sort({ term: 1, subject: 1 });
+  const [grades, scale] = await Promise.all([Grade.find(filter).sort({ term: 1, subject: 1 }), getGradingScale(schoolId)]);
 
   // Parents only see grades for a class + term the school has released.
   if (req.auth!.role === 'parent') {
@@ -111,11 +130,11 @@ router.get('/', requireRole('admin', 'teacher', 'parent'), async (req: AuthedReq
         return releaseChecks.get(key)!;
       })
     );
-    res.json(grades.filter((_, i) => released[i]).map(withDerived));
+    res.json(grades.filter((_, i) => released[i]).map((g) => withDerived(g, scale)));
     return;
   }
 
-  res.json(grades.map(withDerived));
+  res.json(grades.map((g) => withDerived(g, scale)));
 });
 
 export default router;

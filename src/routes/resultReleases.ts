@@ -5,6 +5,7 @@ import { Student } from '../models/Student';
 import { authenticate, AuthedRequest } from '../middleware/authenticate';
 import { requireRole } from '../middleware/requireRole';
 import { notify } from '../services/notify';
+import { isSchoolTerm } from '../services/terms';
 
 const router = Router();
 
@@ -24,6 +25,10 @@ router.post('/', requireRole('admin'), async (req: AuthedRequest, res) => {
 
   if (!classId || !term) {
     res.status(400).json({ error: 'classId and term are required' });
+    return;
+  }
+  if (!(await isSchoolTerm(schoolId, term))) {
+    res.status(400).json({ error: `${term} is not one of the school’s terms` });
     return;
   }
 

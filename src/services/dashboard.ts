@@ -8,7 +8,8 @@ import { Fee } from '../models/Fee';
 import { Expense } from '../models/Expense';
 import { ResultRelease } from '../models/ResultRelease';
 import { toUTCMidnight } from '../utils/date';
-import { letterGrade } from './grading';
+import { getGradingScale, letterGrade } from './grading';
+import { getCurrentTerm } from './terms';
 
 export async function getDashboardSummary(schoolId: string | Types.ObjectId) {
   const sid = new Types.ObjectId(schoolId);
@@ -69,10 +70,11 @@ export async function getDashboardSummary(schoolId: string | Types.ObjectId) {
 export async function getTeacherDashboard(schoolId: string | Types.ObjectId, teacherId: string) {
   const classes = await Class.find({
     schoolId,
-    $or: [{ formTeacherId: teacherId }, { 'subjectTeachers.teacherId': teacherId }],
+    $or: [{ formTeacherId: teacherId }, { 'subjects.teacherId': teacherId }],
   });
 
   const today = toUTCMidnight(new Date());
+  const currentTerm = await getCurrentTerm(schoolId);
 
   const classSummaries = await Promise.all(
     classes.map(async (klass) => {
@@ -87,7 +89,7 @@ export async function getTeacherDashboard(schoolId: string | Types.ObjectId, tea
       return {
         classId: klass._id,
         name: klass.name,
-        term: klass.term,
+        term: currentTerm,
         isFormTeacher: klass.formTeacherId.toString() === teacherId,
         studentCount,
         todaysAttendance: { present: row.present, totalMarked: row.totalMarked },
@@ -99,7 +101,10 @@ export async function getTeacherDashboard(schoolId: string | Types.ObjectId, tea
 }
 
 export async function getParentDashboard(schoolId: string | Types.ObjectId, parentId: string) {
-  const children = await Student.find({ schoolId, guardianUserId: parentId, isActive: true });
+  const [children, scale] = await Promise.all([
+    Student.find({ schoolId, guardianUserId: parentId, isActive: true }),
+    getGradingScale(schoolId),
+  ]);
   const today = toUTCMidnight(new Date());
 
   const summaries = await Promise.all(
@@ -123,7 +128,7 @@ export async function getParentDashboard(schoolId: string | Types.ObjectId, pare
           caScore: g.caScore,
           examScore: g.examScore,
           total: g.caScore + g.examScore,
-          letterGrade: letterGrade(g.caScore + g.examScore),
+          letterGrade: letterGrade(g.caScore + g.examScore, scale),
         })),
       };
     })

@@ -1,9 +1,12 @@
 import { Schema, model, Document, Types } from 'mongoose';
 import { tenantScopePlugin } from '../middleware/tenantScopePlugin';
 
-export interface ISubjectTeacher {
-  teacherId: Types.ObjectId;
-  subject: string;
+// A subject this class takes. teacherId is the subject teacher; when it's
+// empty the form teacher teaches (and grades) it — the usual case in nursery
+// and primary classes.
+export interface IClassSubject {
+  subjectId: Types.ObjectId;
+  teacherId?: Types.ObjectId;
 }
 
 export interface IClass extends Document {
@@ -11,14 +14,16 @@ export interface IClass extends Document {
   schoolId: Types.ObjectId;
   name: string;
   formTeacherId: Types.ObjectId;
-  subjectTeachers: ISubjectTeacher[];
-  term: string;
+  subjects: IClassSubject[];
+  // Legacy: the term now lives on the School (currentTerm). Kept so older
+  // records and the PRD's create payload still work.
+  term?: string;
 }
 
-const subjectTeacherSchema = new Schema<ISubjectTeacher>(
+const classSubjectSchema = new Schema<IClassSubject>(
   {
-    teacherId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-    subject: { type: String, required: true },
+    subjectId: { type: Schema.Types.ObjectId, ref: 'Subject', required: true },
+    teacherId: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { _id: false }
 );
@@ -26,10 +31,10 @@ const subjectTeacherSchema = new Schema<ISubjectTeacher>(
 const classSchema = new Schema<IClass>({
   name: { type: String, required: true },
   formTeacherId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-  // Subject teachers are attached for Phase 2 (grading); they carry no
-  // attendance permissions yet. Revisit this once subject-level grading lands.
-  subjectTeachers: { type: [subjectTeacherSchema], default: [] },
-  term: { type: String, required: true },
+  // Subject teachers grade only their own subject and carry no attendance
+  // permissions — the daily register stays with the form teacher.
+  subjects: { type: [classSubjectSchema], default: [] },
+  term: { type: String },
 });
 
 classSchema.plugin(tenantScopePlugin);

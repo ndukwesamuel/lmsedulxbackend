@@ -5,6 +5,7 @@ import { School } from '../models/School';
 import { User } from '../models/User';
 import { Class } from '../models/Class';
 import { Student } from '../models/Student';
+import { Subject } from '../models/Subject';
 import { hashPassword } from '../utils/auth';
 
 const app = createApp();
@@ -28,7 +29,7 @@ describe('Phase 3: finance, conduct/comments, announcements', () => {
   });
 
   async function setupSchool() {
-    const school = await School.create({ name: 'Finance School', plan: 'pilot', slug: `finance-school-${Date.now()}` });
+    const school = await School.create({ name: 'Finance School', plan: 'pilot', slug: `finance-school-${Date.now()}`, terms: ['2026 T1'], currentTerm: '2026 T1' });
     const passwordHash = await hashPassword('Password123!');
     const admin = await User.create({ schoolId: school._id, role: 'admin', name: 'Admin', email: 'admin@fin.school', passwordHash });
     const formTeacher = await User.create({ schoolId: school._id, role: 'teacher', name: 'Form T', email: 'form@fin.school', passwordHash });
@@ -40,7 +41,6 @@ describe('Phase 3: finance, conduct/comments, announcements', () => {
       name: 'JSS1',
       term: '2026 T1',
       formTeacherId: formTeacher._id,
-      subjectTeachers: [],
     });
 
     const student = await Student.create({
@@ -57,7 +57,11 @@ describe('Phase 3: finance, conduct/comments, announcements', () => {
     const otherTeacherToken = await loginAs(school._id.toString(), 'other@fin.school', 'Password123!');
     const parentToken = await loginAs(school._id.toString(), 'parent@fin.school', 'Password123!');
 
-    return { school, klass, student, adminToken, formTeacherToken, otherTeacherToken, parentToken };
+    const maths = await Subject.create({ schoolId: school._id, name: 'Math', nameKey: 'math' });
+    klass.subjects = [{ subjectId: maths._id }];
+    await klass.save();
+
+    return { school, klass, student, maths, adminToken, formTeacherToken, otherTeacherToken, parentToken };
   }
 
   it('assigns a fee, records payment, and computes status', async () => {
@@ -140,12 +144,12 @@ describe('Phase 3: finance, conduct/comments, announcements', () => {
   });
 
   it('builds a full result card combining grades, conduct, admin remark, and attendance', async () => {
-    const { klass, student, adminToken, formTeacherToken, parentToken } = await setupSchool();
+    const { klass, student, maths, adminToken, formTeacherToken, parentToken } = await setupSchool();
 
     await request(app)
       .post('/api/v1/grades')
       .set('Authorization', `Bearer ${formTeacherToken}`)
-      .send({ studentId: student._id.toString(), classId: klass._id.toString(), subject: 'Math', term: '2026 T1', caScore: 35, examScore: 50 });
+      .send({ studentId: student._id.toString(), classId: klass._id.toString(), subjectId: maths._id.toString(), term: '2026 T1', caScore: 35, examScore: 50 });
 
     await request(app)
       .patch('/api/v1/report-cards')
@@ -174,7 +178,7 @@ describe('Phase 3: finance, conduct/comments, announcements', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.released).toBe(true);
-    expect(res.body.subjects).toEqual([{ subject: 'Math', caScore: 35, examScore: 50, total: 85, letterGrade: 'B' }]);
+    expect(res.body.subjects).toEqual([{ subject: 'Math', caScore: 35, examScore: 50, total: 85, letterGrade: 'A', remark: 'Excellent' }]);
     expect(res.body.conductRating).toBe('Good');
     expect(res.body.teacherComment).toBe('Solid term');
     expect(res.body.adminRemark).toBe('Approved for promotion');

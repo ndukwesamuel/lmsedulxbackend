@@ -5,6 +5,7 @@ import { School } from '../models/School';
 import { User } from '../models/User';
 import { Class } from '../models/Class';
 import { Student } from '../models/Student';
+import { Subject } from '../models/Subject';
 import { hashPassword } from '../utils/auth';
 
 const app = createApp();
@@ -38,9 +39,8 @@ describe('Removing students, teachers and parents (admin only)', () => {
     const klass = await Class.create({
       schoolId: school._id,
       name: 'JSS1',
-      term: '2026 T1',
       formTeacherId: formTeacher._id,
-      subjectTeachers: [{ teacherId: subjectTeacher._id, subject: 'Mathematics' }],
+      subjects: [{ subjectId: (await Subject.create({ schoolId: school._id, name: 'Mathematics', nameKey: 'mathematics' }))._id, teacherId: subjectTeacher._id }],
     });
 
     const student = await Student.create({
@@ -81,14 +81,15 @@ describe('Removing students, teachers and parents (admin only)', () => {
     expect(loginRes.status).toBe(401);
   });
 
-  it('removes a subject teacher and takes them off the class', async () => {
+  it('removes a subject teacher and hands their subject back to the form teacher', async () => {
     const { school, subjectTeacher, klass, adminToken } = await setupSchool();
 
     const res = await request(app).delete(`/api/v1/users/${subjectTeacher._id}`).set('Authorization', `Bearer ${adminToken}`);
     expect(res.status).toBe(200);
 
     const updated = await Class.findOne({ _id: klass._id, schoolId: school._id });
-    expect(updated!.subjectTeachers).toHaveLength(0);
+    expect(updated!.subjects).toHaveLength(1);
+    expect(updated!.subjects[0].teacherId).toBeUndefined();
   });
 
   it('refuses to remove a form teacher until the class is reassigned', async () => {

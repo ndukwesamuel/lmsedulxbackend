@@ -16,7 +16,7 @@ async function restrictToOwnStudents(req: AuthedRequest, filter: Record<string, 
   if (role === 'teacher') {
     const classIds = await Class.find({
       schoolId,
-      $or: [{ formTeacherId: userId }, { 'subjectTeachers.teacherId': userId }],
+      $or: [{ formTeacherId: userId }, { 'subjects.teacherId': userId }],
     }).distinct('_id');
     filter.classId = { $in: classIds };
   }

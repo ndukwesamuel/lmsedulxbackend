@@ -23,11 +23,8 @@ router.get('/', requireRole('admin'), async (req: AuthedRequest, res) => {
   res.json(users);
 });
 
-// Also not in the original endpoint list. Section 4.1 says accounts are
-// "created by a School Admin (or seeded)" but the MVP never actually built
-// that creation path since the seed script covered every account needed.
-// Phase 2 (parent portal) requires admins to create teacher and parent
-// accounts through the UI, so this is the minimal endpoint for that.
+// Admins create teacher and parent accounts through the UI; this is the
+// minimal endpoint for that.
 router.post('/', requireRole('admin'), async (req: AuthedRequest, res) => {
   const schoolId = req.auth!.schoolId;
   const { name, email, password, role } = req.body ?? {};
@@ -77,7 +74,13 @@ router.delete('/:id', requireRole('admin'), async (req: AuthedRequest, res) => {
       });
       return;
     }
-    await Class.updateMany({ schoolId }, { $pull: { subjectTeachers: { teacherId: user._id } } });
+    // The subjects stay on the class and fall back to the form teacher, so
+    // nothing graded under them is orphaned.
+    await Class.updateMany(
+      { schoolId, 'subjects.teacherId': user._id },
+      { $unset: { 'subjects.$[s].teacherId': 1 } },
+      { arrayFilters: [{ 's.teacherId': user._id }] }
+    );
   } else {
     await Student.updateMany({ schoolId, guardianUserId: user._id }, { $unset: { guardianUserId: 1 } });
   }

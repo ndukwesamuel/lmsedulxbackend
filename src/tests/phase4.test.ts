@@ -5,6 +5,7 @@ import { School } from '../models/School';
 import { User } from '../models/User';
 import { Class } from '../models/Class';
 import { Student } from '../models/Student';
+import { Subject } from '../models/Subject';
 import { Admission } from '../models/Admission';
 import { Grade } from '../models/Grade';
 import { hashPassword } from '../utils/auth';
@@ -30,16 +31,17 @@ describe('Phase 4: registration form + results release gate', () => {
   });
 
   async function setup() {
-    const school = await School.create({ name: 'Reg School', plan: 'pilot', code: 'RGS', slug: `reg-school-${Date.now()}` });
+    const school = await School.create({ name: 'Reg School', plan: 'pilot', code: 'RGS', slug: `reg-school-${Date.now()}`, terms: ['2026 T1'], currentTerm: '2026 T1' });
     const passwordHash = await hashPassword('Password123!');
     const admin = await User.create({ schoolId: school._id, role: 'admin', name: 'Admin', email: 'a@r.school', passwordHash });
     const teacher = await User.create({ schoolId: school._id, role: 'teacher', name: 'T', email: 't@r.school', passwordHash });
     const parent = await User.create({ schoolId: school._id, role: 'parent', name: 'P', email: 'p@r.school', passwordHash });
-    const klass = await Class.create({ schoolId: school._id, name: 'JSS1', term: '2026 T1', formTeacherId: teacher._id, subjectTeachers: [] });
+    const general = await Subject.create({ schoolId: school._id, name: 'General Studies', nameKey: 'general studies' });
+    const klass = await Class.create({ schoolId: school._id, name: 'JSS1', formTeacherId: teacher._id, subjects: [{ subjectId: general._id }] });
     const adminToken = await loginAs(school._id.toString(), 'a@r.school', 'Password123!');
     const teacherToken = await loginAs(school._id.toString(), 't@r.school', 'Password123!');
     const parentToken = await loginAs(school._id.toString(), 'p@r.school', 'Password123!');
-    return { school, admin, teacher, parent, klass, adminToken, teacherToken, parentToken };
+    return { school, admin, teacher, parent, klass, general, adminToken, teacherToken, parentToken };
   }
 
   async function createApprovedAdmission(adminToken: string) {
@@ -108,7 +110,7 @@ describe('Phase 4: registration form + results release gate', () => {
   });
 
   it('hides grades and report card from a parent until the class+term is released', async () => {
-    const { school, klass, parent, adminToken, teacherToken, parentToken } = await setup();
+    const { school, klass, general, parent, adminToken, teacherToken, parentToken } = await setup();
     const student = await Student.create({
       schoolId: school._id,
       name: 'Kid',
@@ -120,7 +122,7 @@ describe('Phase 4: registration form + results release gate', () => {
     await request(app)
       .post('/api/v1/grades')
       .set('Authorization', `Bearer ${teacherToken}`)
-      .send({ studentId: student._id.toString(), classId: klass._id.toString(), subject: 'General Studies', term: '2026 T1', caScore: 30, examScore: 50 });
+      .send({ studentId: student._id.toString(), classId: klass._id.toString(), subjectId: general._id.toString(), term: '2026 T1', caScore: 30, examScore: 50 });
 
     // Before release
     const before = await request(app)
@@ -156,13 +158,13 @@ describe('Phase 4: registration form + results release gate', () => {
   });
 
   it('still shows staff the results regardless of release state', async () => {
-    const { school, klass, teacherToken } = await setup();
+    const { school, klass, general, teacherToken } = await setup();
     const student = await Student.create({
       schoolId: school._id, name: 'Kid2', dob: '2014-01-01', classId: klass._id, isActive: true,
     });
     await Grade.create({
       schoolId: school._id, studentId: student._id, classId: klass._id,
-      subject: 'General Studies', term: '2026 T1', caScore: 20, examScore: 40, enteredBy: student._id,
+      subjectId: general._id, subject: 'General Studies', term: '2026 T1', caScore: 20, examScore: 40, enteredBy: student._id,
     });
     const res = await request(app)
       .get(`/api/v1/report-cards/${student._id}?term=2026 T1`)

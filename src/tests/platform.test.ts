@@ -34,8 +34,8 @@ describe('Platform (Eduxl super admin)', () => {
     await User.create({ schoolId: school._id, role: 'admin', name: 'Alpha Admin', email: 'admin@alpha.test', passwordHash });
     const teacher = await User.create({ schoolId: school._id, role: 'teacher', name: 'T', email: 'teacher@alpha.test', passwordHash });
     const otherTeacher = await User.create({ schoolId: school._id, role: 'teacher', name: 'T2', email: 'teacher2@alpha.test', passwordHash });
-    const mine = await Class.create({ schoolId: school._id, name: 'Mine', term: 'T1', formTeacherId: teacher._id, subjectTeachers: [] });
-    const theirs = await Class.create({ schoolId: school._id, name: 'Theirs', term: 'T1', formTeacherId: otherTeacher._id, subjectTeachers: [] });
+    const mine = await Class.create({ schoolId: school._id, name: 'Mine', term: 'T1', formTeacherId: teacher._id });
+    const theirs = await Class.create({ schoolId: school._id, name: 'Theirs', term: 'T1', formTeacherId: otherTeacher._id });
     const myStudent = await Student.create({ schoolId: school._id, name: 'Mine Kid', dob: '2015-01-01', classId: mine._id, isActive: true });
     const otherStudent = await Student.create({ schoolId: school._id, name: 'Their Kid', dob: '2015-01-01', classId: theirs._id, isActive: true });
 

@@ -19,8 +19,8 @@ router.post('/login', async (req, res) => {
   // email+password login has to consider every account with that email and
   // find the one whose password actually matches — before we know which
   // school, so the tenant-scoping plugin's schoolId requirement can't apply
-  // here. This deliberately goes through the raw driver collection (same
-  // pattern as the seed script's wipe) instead of weakening that guard for
+  // here. This deliberately goes through the raw driver collection instead
+  // of weakening that guard for
   // every other query in the app. schoolId is accepted for backward
   // compatibility (narrows the candidate set) but is never trusted on its
   // own — the matched user's own schoolId is what goes in the JWT, never

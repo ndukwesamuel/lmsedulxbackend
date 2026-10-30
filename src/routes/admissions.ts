@@ -208,9 +208,10 @@ router.patch('/:id/status', requireRole('admin'), async (req: AuthedRequest, res
 
         if (feeAmount !== undefined) {
           const klass = await Class.findOne({ _id: classId, schoolId }).session(session);
+          const school = await School.findById(schoolId).select('currentTerm').session(session);
           if (klass) {
             await Fee.create(
-              [{ schoolId, studentId: student._id, term: klass.term, amountAssigned: feeAmount, amountPaid: 0 }],
+              [{ schoolId, studentId: student._id, term: school?.currentTerm ?? klass.term, amountAssigned: feeAmount, amountPaid: 0 }],
               { session }
             );
           }
