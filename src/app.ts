@@ -17,6 +17,7 @@ import reportCardRoutes from './routes/reportCards';
 import resultReleaseRoutes from './routes/resultReleases';
 import schoolRoutes from './routes/school';
 import publicRoutes from './routes/public';
+import platformRoutes from './routes/platform';
 
 export function createApp() {
   const app = express();
@@ -46,6 +47,7 @@ export function createApp() {
   app.use('/api/v1/result-releases', resultReleaseRoutes);
   app.use('/api/v1/school', schoolRoutes);
   app.use('/api/v1/public', publicRoutes);
+  app.use('/api/v1/platform', platformRoutes);
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

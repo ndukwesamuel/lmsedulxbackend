@@ -11,7 +11,8 @@ const router = Router();
 // from the :slug in the URL, never trusted from the request body.
 
 router.get('/schools/:slug', async (req, res) => {
-  const school = await School.findOne({ slug: req.params.slug }).select('name');
+  // A suspended school's apply link behaves as if it doesn't exist.
+  const school = await School.findOne({ slug: req.params.slug, isActive: { $ne: false } }).select('name');
   if (!school) {
     res.status(404).json({ error: 'School not found' });
     return;
@@ -24,7 +25,7 @@ router.get('/schools/:slug', async (req, res) => {
 const applyLimiter = rateLimit(10, 60 * 60 * 1000);
 
 router.post('/schools/:slug/admissions', applyLimiter, async (req, res) => {
-  const school = await School.findOne({ slug: req.params.slug }).select('_id');
+  const school = await School.findOne({ slug: req.params.slug, isActive: { $ne: false } }).select('_id');
   if (!school) {
     res.status(404).json({ error: 'School not found' });
     return;

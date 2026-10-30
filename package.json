@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "seed": "ts-node src/seed/index.ts",
+    "create-superadmin": "ts-node src/scripts/createSuperAdmin.ts",
     "test": "jest --runInBand"
   },
   "dependencies": {

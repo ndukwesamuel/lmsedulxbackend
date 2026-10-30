@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { User } from '../models/User';
-import { comparePassword, signToken } from '../utils/auth';
+import { School } from '../models/School';
+import { PlatformAdmin } from '../models/PlatformAdmin';
+import { comparePassword, signToken, signPlatformToken } from '../utils/auth';
 
 const router = Router();
 
@@ -43,7 +45,37 @@ router.post('/login', async (req, res) => {
   }
 
   if (!user) {
+    // Not a school user — try Eduxl platform admins (no schoolId), unless
+    // the client narrowed the login to a specific school.
+    if (!filter.schoolId) {
+      const platformAdmin = await PlatformAdmin.findOne({ email: filter.email }).select('+passwordHash');
+      if (
+        platformAdmin &&
+        platformAdmin.isActive !== false &&
+        (await comparePassword(password, platformAdmin.passwordHash))
+      ) {
+        res.json({
+          token: signPlatformToken(platformAdmin._id.toString()),
+          user: {
+            id: platformAdmin._id,
+            name: platformAdmin.name,
+            email: platformAdmin.email,
+            role: 'superadmin',
+            schoolId: null,
+          },
+        });
+        return;
+      }
+    }
     res.status(401).json({ error: 'Invalid credentials' });
+    return;
+  }
+
+  // Checked only after the password matched, so a suspended school's status
+  // isn't revealed to someone guessing credentials.
+  const school = await School.findById(user.schoolId).select('isActive').lean();
+  if (!school || school.isActive === false) {
+    res.status(403).json({ error: "This school's account is suspended. Please contact Eduxl support." });
     return;
   }
 
