@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate, AuthedRequest } from '../middleware/authenticate';
 import { requireRole } from '../middleware/requireRole';
-import { AIUnavailableError, chat, ChatMessage, isAIConfigured } from '../services/ai';
+import { AIKeyRejectedError, AIUnavailableError, chat, ChatMessage, isAIConfigured } from '../services/ai';
 import { buildHelpSystemPrompt, HELP_PAGES, HelpPage } from '../services/helpGuides';
 
 const router = Router();
@@ -88,6 +88,11 @@ router.post('/ask', requireRole('admin', 'teacher', 'parent'), async (req: Authe
     const answer = await chat(messages);
     res.json({ answer });
   } catch (err) {
+    if (err instanceof AIKeyRejectedError) {
+      console.error('[help] AI key rejected:', err.message);
+      res.status(503).json({ error: 'The help assistant is not set up correctly. Please tell the Eduxl team.' });
+      return;
+    }
     if (err instanceof AIUnavailableError) {
       console.error('[help] AI unavailable:', err.message);
       res.status(503).json({ error: 'The help assistant is busy right now. Please try again in a minute.' });

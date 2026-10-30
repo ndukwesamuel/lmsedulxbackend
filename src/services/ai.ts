@@ -6,14 +6,20 @@
 //                       commas to try in order (e.g. "a:free,b:free,paid-c")
 //
 // Free models come and go on OpenRouter without notice (minimax-m3:free was
-// pulled in Oct 2026), so we keep a list and fall through to the next model
-// when one is missing or keeps failing.
+// pulled in Oct 2026, and Inkling's free tier was limited to coding tools),
+// so we keep a list and fall through to the next model when one is missing,
+// refuses us, or keeps failing.
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const DEFAULT_MODELS = ['thinkingmachines/inkling-small:free', 'nvidia/nemotron-3.5-lightning:free', 'thinkingmachines/inkling:free'];
+const DEFAULT_MODELS = [
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+];
 const RETRYABLE_STATUS = new Set([408, 409, 429, 500, 502, 503, 504]);
 // The key itself is bad or out of credit — no other model will work either.
-const FATAL_STATUS = new Set([401, 402, 403]);
+// (403 is not here: OpenRouter also uses it to refuse one model's free tier.)
+const KEY_REJECTED_STATUS = new Set([401, 402]);
 const ATTEMPTS_PER_MODEL = 2;
 const TIMEOUT_MS = 30_000;
 
@@ -23,6 +29,8 @@ export interface ChatMessage {
 }
 
 export class AIUnavailableError extends Error {}
+/** The API key is wrong, revoked or out of credit — needs fixing on the server. */
+export class AIKeyRejectedError extends AIUnavailableError {}
 
 export function isAIConfigured(): boolean {
   return Boolean(process.env.OPENROUTER_API_KEY);
@@ -57,6 +65,9 @@ export async function chat(messages: ChatMessage[], options: { maxTokens?: numbe
       messages,
       temperature: options.temperature ?? 0.3,
       max_tokens: options.maxTokens ?? 500,
+      // Several free models "think" first by default, which is slow and can
+      // use up max_tokens before any answer is written.
+      reasoning: { enabled: false },
     });
 
     for (let attempt = 1; attempt <= ATTEMPTS_PER_MODEL; attempt++) {
@@ -83,8 +94,8 @@ export async function chat(messages: ChatMessage[], options: { maxTokens?: numbe
       } else {
         const detail = (await res.text()).slice(0, 200);
         failures.push(`${model}: ${res.status} ${detail}`);
-        if (FATAL_STATUS.has(res.status)) throw new AIUnavailableError(failures.join(' | '));
-        // e.g. 400/404 "model not found" — no point retrying this model.
+        if (KEY_REJECTED_STATUS.has(res.status)) throw new AIKeyRejectedError(failures.join(' | '));
+        // e.g. 400/404 "model not found", 403 free tier refused — move on.
         if (!RETRYABLE_STATUS.has(res.status)) break;
       }
       if (attempt < ATTEMPTS_PER_MODEL) await sleep(attempt * 1000);

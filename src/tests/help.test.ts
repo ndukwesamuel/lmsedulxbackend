@@ -97,6 +97,24 @@ describe('Help assistant', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('moves on when a model refuses its free tier (403)', async () => {
+    const token = await teacherToken();
+    fetchSpy
+      .mockResolvedValueOnce(new Response('{"error":{"message":"only available on agentic harnesses"}}', { status: 403 }))
+      .mockResolvedValueOnce(aiReply('From the second model.'));
+
+    const res = await request(app)
+      .post('/api/v1/help/ask')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ page: 'grades', question: 'help' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.answer).toBe('From the second model.');
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(body.model).toBe('nvidia/nemotron-3.5-lightning:free');
+    expect(body.reasoning).toEqual({ enabled: false });
+  });
+
   it('moves on to the next model when one has been removed', async () => {
     const token = await teacherToken();
     process.env.OPENROUTER_MODEL = 'gone/model:free, backup/model:free';
@@ -125,6 +143,7 @@ describe('Help assistant', () => {
       .send({ page: 'grades', question: 'help' });
 
     expect(res.status).toBe(503);
+    expect(res.body.error).toMatch(/not set up correctly/);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
