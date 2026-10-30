@@ -2,12 +2,19 @@
 // provider the Eduxl app uses. Only the help assistant calls this.
 //
 //   OPENROUTER_API_KEY  required; without it the assistant is switched off
-//   OPENROUTER_MODEL    optional; defaults to the free MiniMax model
+//   OPENROUTER_MODEL    optional; one model id, or several separated by
+//                       commas to try in order (e.g. "a:free,b:free,paid-c")
+//
+// Free models come and go on OpenRouter without notice (minimax-m3:free was
+// pulled in Oct 2026), so we keep a list and fall through to the next model
+// when one is missing or keeps failing.
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const DEFAULT_MODEL = 'minimax/minimax-m3:free';
+const DEFAULT_MODELS = ['thinkingmachines/inkling-small:free', 'nvidia/nemotron-3.5-lightning:free', 'thinkingmachines/inkling:free'];
 const RETRYABLE_STATUS = new Set([408, 409, 429, 500, 502, 503, 504]);
-const MAX_ATTEMPTS = 3;
+// The key itself is bad or out of credit — no other model will work either.
+const FATAL_STATUS = new Set([401, 402, 403]);
+const ATTEMPTS_PER_MODEL = 2;
 const TIMEOUT_MS = 30_000;
 
 export interface ChatMessage {
@@ -21,50 +28,68 @@ export function isAIConfigured(): boolean {
   return Boolean(process.env.OPENROUTER_API_KEY);
 }
 
+export function configuredModels(): string[] {
+  const fromEnv = (process.env.OPENROUTER_MODEL ?? '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return fromEnv.length > 0 ? fromEnv : DEFAULT_MODELS;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
- * Returns the model's reply. Retries rate limits, server errors, timeouts
- * and the empty 200 replies free models sometimes give; throws
- * AIUnavailableError if no answer comes back.
+ * Returns the model's reply, trying each configured model in turn. Retries
+ * rate limits, server errors, timeouts and the empty 200 replies free models
+ * sometimes give; throws AIUnavailableError if no model answers.
  */
 export async function chat(messages: ChatMessage[], options: { maxTokens?: number; temperature?: number } = {}): Promise<string> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new AIUnavailableError('OPENROUTER_API_KEY is not set');
 
-  const body = JSON.stringify({
-    model: process.env.OPENROUTER_MODEL || DEFAULT_MODEL,
-    messages,
-    temperature: options.temperature ?? 0.3,
-    max_tokens: options.maxTokens ?? 500,
-  });
+  const failures: string[] = [];
 
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    try {
-      const res = await fetch(OPENROUTER_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, 'X-Title': 'SMIS Help' },
-        body,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+  for (const model of configuredModels()) {
+    const body = JSON.stringify({
+      model,
+      messages,
+      temperature: options.temperature ?? 0.3,
+      max_tokens: options.maxTokens ?? 500,
+    });
+
+    for (let attempt = 1; attempt <= ATTEMPTS_PER_MODEL; attempt++) {
+      let res: Response;
+      try {
+        res = await fetch(OPENROUTER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, 'X-Title': 'SMIS Help' },
+          body,
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch (err) {
+        failures.push(`${model}: ${err instanceof Error ? err.message : 'network error'}`);
+        if (attempt < ATTEMPTS_PER_MODEL) await sleep(attempt * 1000);
+        continue;
+      }
 
       if (res.ok) {
         const data: any = await res.json();
         const content = data?.choices?.[0]?.message?.content;
         const text = typeof content === 'string' ? content.trim() : '';
         if (text) return text;
-      } else if (!RETRYABLE_STATUS.has(res.status)) {
-        const detail = (await res.text()).slice(0, 300);
-        throw new AIUnavailableError(`OpenRouter ${res.status}: ${detail}`);
+        failures.push(`${model}: empty reply`);
+      } else {
+        const detail = (await res.text()).slice(0, 200);
+        failures.push(`${model}: ${res.status} ${detail}`);
+        if (FATAL_STATUS.has(res.status)) throw new AIUnavailableError(failures.join(' | '));
+        // e.g. 400/404 "model not found" — no point retrying this model.
+        if (!RETRYABLE_STATUS.has(res.status)) break;
       }
-    } catch (err) {
-      if (err instanceof AIUnavailableError) throw err;
-      // Network error or timeout — retry below.
+      if (attempt < ATTEMPTS_PER_MODEL) await sleep(attempt * 1000);
     }
-    if (attempt < MAX_ATTEMPTS) await sleep(attempt * 1000);
   }
 
-  throw new AIUnavailableError('No answer from the AI model after retries');
+  throw new AIUnavailableError(failures.join(' | '));
 }

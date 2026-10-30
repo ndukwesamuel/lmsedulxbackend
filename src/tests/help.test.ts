@@ -97,9 +97,40 @@ describe('Help assistant', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('says it is busy when the model keeps failing', async () => {
+  it('moves on to the next model when one has been removed', async () => {
     const token = await teacherToken();
-    fetchSpy.mockResolvedValue(new Response('nope', { status: 401 }));
+    process.env.OPENROUTER_MODEL = 'gone/model:free, backup/model:free';
+    fetchSpy
+      .mockResolvedValueOnce(new Response('{"error":{"message":"No endpoints found"}}', { status: 404 }))
+      .mockResolvedValueOnce(aiReply('Answer from the backup.'));
+
+    const res = await request(app)
+      .post('/api/v1/help/ask')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ page: 'grades', question: 'help' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.answer).toBe('Answer from the backup.');
+    expect(fetchSpy.mock.calls.map(([, init]) => JSON.parse(init.body).model)).toEqual(['gone/model:free', 'backup/model:free']);
+    delete process.env.OPENROUTER_MODEL;
+  });
+
+  it('stops straight away when the API key is rejected', async () => {
+    const token = await teacherToken();
+    fetchSpy.mockImplementation(async () => new Response('bad key', { status: 401 }));
+
+    const res = await request(app)
+      .post('/api/v1/help/ask')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ page: 'grades', question: 'help' });
+
+    expect(res.status).toBe(503);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it is busy when every model keeps failing', async () => {
+    const token = await teacherToken();
+    fetchSpy.mockImplementation(async () => new Response('nope', { status: 404 }));
 
     const res = await request(app)
       .post('/api/v1/help/ask')
