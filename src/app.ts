@@ -17,6 +17,7 @@ import reportCardRoutes from './routes/reportCards';
 import resultReleaseRoutes from './routes/resultReleases';
 import schoolRoutes from './routes/school';
 import subjectRoutes from './routes/subjects';
+import helpRoutes from './routes/help';
 import publicRoutes from './routes/public';
 import platformRoutes from './routes/platform';
 
@@ -48,6 +49,7 @@ export function createApp() {
   app.use('/api/v1/result-releases', resultReleaseRoutes);
   app.use('/api/v1/school', schoolRoutes);
   app.use('/api/v1/subjects', subjectRoutes);
+  app.use('/api/v1/help', helpRoutes);
   app.use('/api/v1/public', publicRoutes);
   app.use('/api/v1/platform', platformRoutes);
 
