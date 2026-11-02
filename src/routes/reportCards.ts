@@ -105,6 +105,16 @@ router.post('/bulk', requireRole('admin', 'teacher'), async (req: AuthedRequest,
       res.status(400).json({ error: 'teacherComment must be text of up to 500 characters' });
       return;
     }
+    if (e.adminRemark !== undefined) {
+      if (req.auth!.role !== 'admin') {
+        res.status(403).json({ error: 'Only an admin can set the admin remark' });
+        return;
+      }
+      if (typeof e.adminRemark !== 'string' || e.adminRemark.length > 500) {
+        res.status(400).json({ error: 'adminRemark must be text of up to 500 characters' });
+        return;
+      }
+    }
   }
   if (!(await isSchoolTerm(schoolId, term))) {
     res.status(400).json({ error: `${term} is not one of the school’s terms` });
@@ -129,7 +139,7 @@ router.post('/bulk', requireRole('admin', 'teacher'), async (req: AuthedRequest,
   }
 
   const cards = await Promise.all(
-    entries.map((e: { studentId: string; conductRating?: string; teacherComment?: string }) => {
+    entries.map((e: { studentId: string; conductRating?: string; teacherComment?: string; adminRemark?: string }) => {
       const set: Record<string, unknown> = { classId };
       const unset: Record<string, 1> = {};
       if (e.conductRating) set.conductRating = e.conductRating;
@@ -137,6 +147,10 @@ router.post('/bulk', requireRole('admin', 'teacher'), async (req: AuthedRequest,
       if (e.teacherComment !== undefined) {
         set.teacherComment = e.teacherComment.trim();
         set.teacherCommentBy = req.auth!.userId;
+      }
+      if (e.adminRemark !== undefined) {
+        set.adminRemark = e.adminRemark.trim();
+        set.adminRemarkBy = req.auth!.userId;
       }
       return ReportCard.findOneAndUpdate(
         { schoolId, studentId: e.studentId, term },

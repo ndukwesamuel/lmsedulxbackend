@@ -74,7 +74,7 @@ describe('Help assistant', () => {
     const body = JSON.parse(init.body);
     expect(body.messages[0].role).toBe('system');
     expect(body.messages[0].content).toContain('a teacher who is on the "grades" screen');
-    expect(body.messages[0].content).toContain('Exam score (0-60)');
+    expect(body.messages[0].content).toContain('Exam box (0-60)');
     expect(body.messages[0].content).toContain('- This class has no subjects yet');
     expect(body.messages.slice(1)).toEqual([
       { role: 'user', content: 'hi' },
