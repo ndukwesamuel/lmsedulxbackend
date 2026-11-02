@@ -58,6 +58,97 @@ router.patch('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, re
   res.status(200).json(reportCard);
 });
 
+// Conduct + comment for a whole class and term, for the form teacher's sheet.
+router.get('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, res) => {
+  const schoolId = req.auth!.schoolId;
+  const { classId, term } = req.query;
+  if (!classId || !term) {
+    res.status(400).json({ error: 'classId and term query params are required' });
+    return;
+  }
+
+  const klass = await Class.findOne({ _id: classId, schoolId });
+  if (!klass) {
+    res.status(404).json({ error: 'Class not found' });
+    return;
+  }
+  if (req.auth!.role === 'teacher' && klass.formTeacherId.toString() !== req.auth!.userId) {
+    res.status(403).json({ error: 'Only the class form teacher or an admin can see conduct and comments' });
+    return;
+  }
+
+  const students = await Student.find({ schoolId, classId }).select('_id');
+  const cards = await ReportCard.find({ schoolId, term, studentId: { $in: students.map((s) => s._id) } });
+  res.json(cards);
+});
+
+// Save conduct + comment for several students at once:
+// { classId, term, entries: [{ studentId, conductRating?, teacherComment? }] }.
+router.post('/bulk', requireRole('admin', 'teacher'), async (req: AuthedRequest, res) => {
+  const schoolId = req.auth!.schoolId;
+  const { classId, term, entries } = req.body ?? {};
+
+  if (!classId || !term || !Array.isArray(entries) || entries.length === 0 || entries.length > 200) {
+    res.status(400).json({ error: 'classId, term and a list of up to 200 entries are required' });
+    return;
+  }
+  for (const e of entries) {
+    if (typeof e?.studentId !== 'string') {
+      res.status(400).json({ error: 'Every entry needs a studentId' });
+      return;
+    }
+    if (e.conductRating && !CONDUCT_RATINGS.includes(e.conductRating)) {
+      res.status(400).json({ error: `conductRating must be one of: ${CONDUCT_RATINGS.join(', ')}` });
+      return;
+    }
+    if (e.teacherComment !== undefined && (typeof e.teacherComment !== 'string' || e.teacherComment.length > 500)) {
+      res.status(400).json({ error: 'teacherComment must be text of up to 500 characters' });
+      return;
+    }
+  }
+  if (!(await isSchoolTerm(schoolId, term))) {
+    res.status(400).json({ error: `${term} is not one of the school’s terms` });
+    return;
+  }
+
+  const klass = await Class.findOne({ _id: classId, schoolId });
+  if (!klass) {
+    res.status(404).json({ error: 'Class not found' });
+    return;
+  }
+  if (req.auth!.role === 'teacher' && klass.formTeacherId.toString() !== req.auth!.userId) {
+    res.status(403).json({ error: 'Only the class form teacher or an admin can set conduct and comments' });
+    return;
+  }
+
+  const studentIds = [...new Set(entries.map((e: { studentId: string }) => e.studentId))];
+  const count = await Student.countDocuments({ schoolId, classId, _id: { $in: studentIds } });
+  if (count !== studentIds.length || studentIds.length !== entries.length) {
+    res.status(400).json({ error: 'Every student must be in this class, once' });
+    return;
+  }
+
+  const cards = await Promise.all(
+    entries.map((e: { studentId: string; conductRating?: string; teacherComment?: string }) => {
+      const set: Record<string, unknown> = { classId };
+      const unset: Record<string, 1> = {};
+      if (e.conductRating) set.conductRating = e.conductRating;
+      else if (e.conductRating === '' || e.conductRating === null) unset.conductRating = 1;
+      if (e.teacherComment !== undefined) {
+        set.teacherComment = e.teacherComment.trim();
+        set.teacherCommentBy = req.auth!.userId;
+      }
+      return ReportCard.findOneAndUpdate(
+        { schoolId, studentId: e.studentId, term },
+        { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
+        { new: true, upsert: true }
+      );
+    })
+  );
+
+  res.json(cards);
+});
+
 // Admin-only remark, kept separate from the teacher's comment.
 router.patch('/:studentId/admin-remark', requireRole('admin'), async (req: AuthedRequest, res) => {
   const schoolId = req.auth!.schoolId;
