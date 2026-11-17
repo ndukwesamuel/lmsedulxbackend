@@ -19,6 +19,19 @@ export const DEFAULT_GRADING_SCALE: IGradeBand[] = [
 
 export const DEFAULT_TERM = '2026 Term 1';
 
+// Words a school can choose for itself; the app and result sheet use them.
+export const WORDING_CHOICES = {
+  pupil: ['Student', 'Pupil'],
+  headTeacher: ['Head Teacher', 'Principal', 'Proprietor', 'Proprietress'],
+  classTeacher: ['Form Teacher', 'Class Teacher'],
+} as const;
+
+export interface ISchoolWording {
+  pupil: (typeof WORDING_CHOICES.pupil)[number];
+  headTeacher: (typeof WORDING_CHOICES.headTeacher)[number];
+  classTeacher: (typeof WORDING_CHOICES.classTeacher)[number];
+}
+
 export interface ISchool extends Document {
   _id: Types.ObjectId;
   name: string;
@@ -37,6 +50,16 @@ export interface ISchool extends Document {
   terms: string[];
   currentTerm: string;
   gradingScale: IGradeBand[];
+  // School profile, set by the admin under Settings. Images are small data
+  // URIs (logo shown in the app; signature and stamp on result sheets).
+  logo?: string;
+  phone?: string;
+  motto?: string;
+  headTeacherName?: string;
+  signature?: string;
+  stamp?: string;
+  brandColor?: string;
+  wording: ISchoolWording;
   createdAt: Date;
 }
 
@@ -59,6 +82,18 @@ const schoolSchema = new Schema<ISchool>({
   terms: { type: [String], default: () => [DEFAULT_TERM] },
   currentTerm: { type: String, default: DEFAULT_TERM },
   gradingScale: { type: [gradeBandSchema], default: () => DEFAULT_GRADING_SCALE.map((b) => ({ ...b })) },
+  logo: { type: String },
+  phone: { type: String },
+  motto: { type: String },
+  headTeacherName: { type: String },
+  signature: { type: String },
+  stamp: { type: String },
+  brandColor: { type: String },
+  wording: {
+    pupil: { type: String, enum: WORDING_CHOICES.pupil, default: 'Student' },
+    headTeacher: { type: String, enum: WORDING_CHOICES.headTeacher, default: 'Head Teacher' },
+    classTeacher: { type: String, enum: WORDING_CHOICES.classTeacher, default: 'Form Teacher' },
+  },
   createdAt: { type: Date, default: Date.now },
 });
 

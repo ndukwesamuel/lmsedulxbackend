@@ -7,7 +7,7 @@ import { AttendanceLog } from '../models/AttendanceLog';
 import { authenticate, AuthedRequest } from '../middleware/authenticate';
 import { requireRole } from '../middleware/requireRole';
 import { gradeBandFor, getGradingScale, teachesOnClass } from '../services/grading';
-import { isResultReleased } from '../services/resultRelease';
+import { resultStatusFor } from '../services/resultRelease';
 import { isSchoolTerm } from '../services/terms';
 
 const router = Router();
@@ -216,16 +216,20 @@ router.get('/:studentId', requireRole('admin', 'teacher', 'parent'), async (req:
     }
   }
 
-  const [grades, reportCard, attendanceLogs, released, scale] = await Promise.all([
+  const [grades, reportCard, attendanceLogs, status, scale, klass] = await Promise.all([
     Grade.find({ schoolId, studentId: student._id, term }).sort({ subject: 1 }),
     ReportCard.findOne({ schoolId, studentId: student._id, term }),
     // Note: AttendanceLog has no `term` field (PRD's schema tracks date only),
     // so this is the student's all-time attendance for their current class,
     // not scoped to this specific term.
     AttendanceLog.find({ schoolId, studentId: student._id, classId: student.classId }),
-    isResultReleased(schoolId, student.classId, term as string),
+    resultStatusFor(schoolId, student.classId, term as string, student._id),
     getGradingScale(schoolId),
+    Class.findOne({ _id: student.classId, schoolId }).select('name'),
   ]);
+  const released = status === 'released';
+  const withheld = status === 'withheld';
+  const studentInfo = { id: student._id, name: student.name, classId: student.classId, className: klass?.name ?? null };
 
   const present = attendanceLogs.filter((l) => l.present).length;
   const totalDays = attendanceLogs.length;
@@ -236,12 +240,14 @@ router.get('/:studentId', requireRole('admin', 'teacher', 'parent'), async (req:
   };
 
   // Parents only see academic results once the school has released this
-  // class + term. Attendance is not gated. Staff always see everything.
+  // class + term and hasn't withheld this child's result (e.g. for unpaid
+  // fees). Attendance is not gated. Staff always see everything.
   if (req.auth!.role === 'parent' && !released) {
     res.json({
-      student: { id: student._id, name: student.name, classId: student.classId },
+      student: studentInfo,
       term,
       released: false,
+      withheld,
       subjects: [],
       conductRating: null,
       teacherComment: null,
@@ -251,10 +257,14 @@ router.get('/:studentId', requireRole('admin', 'teacher', 'parent'), async (req:
     return;
   }
 
+  const totalScore = grades.reduce((sum, g) => sum + g.caScore + g.examScore, 0);
   res.json({
-    student: { id: student._id, name: student.name, classId: student.classId },
+    student: studentInfo,
     term,
     released,
+    withheld,
+    totalScore,
+    average: grades.length > 0 ? Math.round((totalScore / grades.length) * 10) / 10 : null,
     subjects: grades.map((g) => {
       const total = g.caScore + g.examScore;
       const band = gradeBandFor(total, scale);

@@ -9,7 +9,7 @@ import { authenticate, AuthedRequest } from '../middleware/authenticate';
 import { requireRole } from '../middleware/requireRole';
 import { findClassSubject, getGradingScale, isAuthorizedToGrade, letterGrade } from '../services/grading';
 import { notify } from '../services/notify';
-import { isResultReleased } from '../services/resultRelease';
+import { resultStatusFor } from '../services/resultRelease';
 import { isSchoolTerm } from '../services/terms';
 
 const router = Router();
@@ -91,7 +91,7 @@ router.post('/', requireRole('admin', 'teacher'), async (req: AuthedRequest, res
   // tells parents results are available.
   const scale = await getGradingScale(schoolId);
   const total = caScore + examScore;
-  if (student.guardianUserId && (await isResultReleased(schoolId, classId, term))) {
+  if (student.guardianUserId && (await resultStatusFor(schoolId, classId, term, student._id)) === 'released') {
     await notify(
       schoolId,
       student.guardianUserId,
@@ -161,12 +161,13 @@ router.post('/bulk', requireRole('admin', 'teacher'), async (req: AuthedRequest,
   );
 
   const scale = await getGradingScale(schoolId);
-  if (await isResultReleased(schoolId, classId, term)) {
+  {
     const byId = new Map(students.map((s) => [s._id.toString(), s]));
     await Promise.all(
-      entries.map((e: { studentId: string; caScore: number; examScore: number }) => {
+      entries.map(async (e: { studentId: string; caScore: number; examScore: number }) => {
         const student = byId.get(e.studentId)!;
         if (!student.guardianUserId) return null;
+        if ((await resultStatusFor(schoolId, classId, term, student._id)) !== 'released') return null;
         const total = e.caScore + e.examScore;
         return notify(
           schoolId,
@@ -233,14 +234,18 @@ router.get('/', requireRole('admin', 'teacher', 'parent'), async (req: AuthedReq
 
   const [grades, scale] = await Promise.all([Grade.find(filter).sort({ term: 1, subject: 1 }), getGradingScale(schoolId)]);
 
-  // Parents only see grades for a class + term the school has released.
+  // Parents only see grades for a class + term the school has released, and
+  // not while their child's result is withheld.
   if (req.auth!.role === 'parent') {
     const releaseChecks = new Map<string, Promise<boolean>>();
     const released = await Promise.all(
       grades.map((g) => {
         const key = `${g.classId}:${g.term}`;
         if (!releaseChecks.has(key)) {
-          releaseChecks.set(key, isResultReleased(schoolId, g.classId, g.term));
+          releaseChecks.set(
+            key,
+            resultStatusFor(schoolId, g.classId, g.term, g.studentId).then((status) => status === 'released')
+          );
         }
         return releaseChecks.get(key)!;
       })

@@ -12,12 +12,15 @@ const router = Router();
 
 router.get('/schools/:slug', async (req, res) => {
   // A suspended school's apply link behaves as if it doesn't exist.
-  const school = await School.findOne({ slug: req.params.slug, isActive: { $ne: false } }).select('name');
+  const school = await School.findOne({ slug: req.params.slug, isActive: { $ne: false } }).select(
+    'name logo motto brandColor'
+  );
   if (!school) {
     res.status(404).json({ error: 'School not found' });
     return;
   }
-  res.json({ name: school.name });
+  // Branding only — the apply page shows the school's own logo and colour.
+  res.json({ name: school.name, logo: school.logo ?? null, motto: school.motto ?? null, brandColor: school.brandColor ?? null });
 });
 
 // 10 submissions per hour per IP — generous for a real family, tight enough

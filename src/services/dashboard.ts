@@ -114,8 +114,11 @@ export async function getParentDashboard(schoolId: string | Types.ObjectId, pare
         Grade.find({ schoolId, studentId: child._id }).sort({ updatedAt: -1 }),
         ResultRelease.find({ schoolId, classId: child.classId }),
       ]);
-      // Parents only see grades for a term the school has released for this class.
-      const releasedTerms = new Set(releases.map((r) => r.term));
+      // Parents only see grades for a term the school has released for this
+      // class, and not while this child's result is withheld.
+      const releasedTerms = new Set(
+        releases.filter((r) => !r.withheldStudentIds.some((id) => id.equals(child._id))).map((r) => r.term)
+      );
       const recentGrades = allRecentGrades.filter((g) => releasedTerms.has(g.term)).slice(0, 5);
       return {
         studentId: child._id,
